@@ -387,7 +387,6 @@ class StampApp : Application(), androidx.work.Configuration.Provider {
         PhotoScanner(
             this, scope, { atlas.await() }, { split.on.value },
             onPoints = { seen.add(it) },
-            partsFile = File(filesDir, TAKEOUT_PARTS_FILE),
             places = { runCatching { places.await() }.getOrNull() },
             visits = { runCatching { visitsLoading.await().visits.value }.getOrDefault(emptyMap()) },
         )
@@ -490,8 +489,6 @@ class StampApp : Application(), androidx.work.Configuration.Provider {
 
     companion object {
         private const val VISITS_FILE = "visits.json"
-        /** A Google Photos export being read one part at a time; outside the backup. */
-        private const val TAKEOUT_PARTS_FILE = "takeout-parts.json"
         const val COUNTRIES_ASSET = "countries.geojson"
         const val FINE_COUNTRIES_ASSET = "countries_10m.geojson"
         const val CITIES_ASSET = "cities.tsv"

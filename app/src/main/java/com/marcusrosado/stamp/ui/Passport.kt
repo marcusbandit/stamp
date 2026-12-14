@@ -556,11 +556,16 @@ private fun CountryRow(c: Country, v: Visit, isHome: Boolean, onOpen: (String) -
 private fun PhotoPanel(scan: ScanState, hasScanned: Boolean, onScan: () -> Unit) {
     when {
         scan is ScanState.Running -> Panel(Modifier.clickable(onClick = onScan)) {
-            Text("Scanning your photos", fontWeight = FontWeight.Medium)
+            val timeline = scan.source == com.marcusrosado.stamp.scan.ScanSource.Timeline
+            Text(if (timeline) "Reading Google Maps Timeline" else "Scanning your photos", fontWeight = FontWeight.Medium)
             Spacer(Modifier.height(4.dp))
             Text(
-                if (scan.total == 0) "Getting started" else
-                    "%,d of %,d checked, %s so far".format(scan.checked, scan.total, countries(scan.found.size)),
+                when {
+                    timeline && scan.found.isNotEmpty() -> "${countries(scan.found.size)} so far"
+                    timeline -> "Reading Timeline file"
+                    scan.total == 0 -> "Getting started"
+                    else -> "%,d of %,d checked, %s so far".format(scan.checked, scan.total, countries(scan.found.size))
+                },
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -568,7 +573,8 @@ private fun PhotoPanel(scan: ScanState, hasScanned: Boolean, onScan: () -> Unit)
             Bar(if (scan.total == 0) 0f else scan.checked.toFloat() / scan.total)
         }
         scan is ScanState.Done -> Panel(Modifier.clickable(onClick = onScan)) {
-            Text("Your scan is ready", fontWeight = FontWeight.Medium)
+            val timeline = scan.source == com.marcusrosado.stamp.scan.ScanSource.Timeline
+            Text(if (timeline) "Timeline import is ready" else "Your scan is ready", fontWeight = FontWeight.Medium)
             Text(
                 "${countries(scan.found.size)} found. Tap to review them.",
                 style = MaterialTheme.typography.bodySmall,

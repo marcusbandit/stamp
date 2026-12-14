@@ -14,8 +14,10 @@ enum class SeenFrom(val key: String) {
     Hourly("h"),
     /** A photo on this phone. */
     Photo("p"),
-    /** A photo in a Google Photos export. */
+    /** A photo in an earlier Google Photos import, kept so existing data and backups survive. */
     GooglePhotos("g"),
+    /** A place from a Google Maps Timeline export. */
+    Timeline("t"),
     ;
 
     companion object {
@@ -48,8 +50,8 @@ class Seen(private val file: File) {
 
     private data class Key(val lat: Int, val lon: Int, val time: Long, val hourly: Boolean)
 
-    // A photo on the phone and the same photo in a Google Photos export are one point, so the
-    // two photo sources share their squares; hourly samples keep their own.
+    // Photos and imported places share their daily squares so overlapping sources count once;
+    // hourly samples keep their own.
     private fun key(p: SeenPoint): Key {
         val hourly = p.from == SeenFrom.Hourly
         return Key(floor(p.lat * 1000).toInt(), floor(p.lon * 1000).toInt(), if (hourly) p.ms / HOUR else p.ms / DAY, hourly)

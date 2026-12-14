@@ -1,24 +1,14 @@
 package com.marcusrosado.stamp.ui
 
-import androidx.compose.material.icons.outlined.AddLocationAlt
-import androidx.compose.material.icons.outlined.Luggage
-import com.marcusrosado.stamp.data.FoundTrip
-import com.marcusrosado.stamp.data.TripUpdate
 import android.Manifest
 import android.content.Intent
 import android.net.Uri
-import androidx.compose.foundation.background
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.filled.CloudDownload
-import androidx.compose.material3.OutlinedButton
-import com.marcusrosado.stamp.scan.Parts
-import com.marcusrosado.stamp.scan.ScanSource
-import com.marcusrosado.stamp.scan.Takeout
 import android.os.Build
 import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -37,22 +27,32 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.PhoneAndroid
+import androidx.compose.material.icons.filled.Timeline
+import androidx.compose.material.icons.outlined.AddLocationAlt
+import androidx.compose.material.icons.outlined.LocationOn
+import androidx.compose.material.icons.outlined.Luggage
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TriStateCheckbox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -67,10 +67,15 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.marcusrosado.stamp.data.FoundStop
+import com.marcusrosado.stamp.data.FoundTrip
 import com.marcusrosado.stamp.data.PhotoEvidence
+import com.marcusrosado.stamp.data.TripUpdate
 import com.marcusrosado.stamp.data.Visit
 import com.marcusrosado.stamp.scan.Found
+import com.marcusrosado.stamp.scan.ScanSource
 import com.marcusrosado.stamp.scan.ScanState
+import kotlin.math.roundToInt
 
 /** Runtime permissions the scan needs on this Android version. */
 fun photoPermissions(): Array<String> = when {
@@ -105,20 +110,20 @@ fun rememberPhotoAccess(onGranted: () -> Unit, onDenied: () -> Unit): () -> Unit
     return { launcher.launch(photoPermissions()) }
 }
 
-/** Opens the system file picker for one or more Takeout zips. */
+/** Opens the system file picker for a Google Maps Timeline JSON file. */
 @Composable
-fun rememberZipPicker(onPicked: (List<Uri>) -> Unit): () -> Unit {
-    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) {
-        if (it.isNotEmpty()) onPicked(it)
+fun rememberTimelinePicker(onPicked: (Uri) -> Unit): () -> Unit {
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) onPicked(uri)
     }
-    return { launcher.launch(arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream")) }
+    return { launcher.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) }
 }
 
-private enum class Mode { Choose, Takeout, Denied }
+private enum class Mode { Choose, Timeline, Denied }
 
 /**
- * Finding countries in photos, as one full-screen flow: where to look, the permission or
- * progress, and the review where the user ticks which countries to add.
+ * Finding countries in photos or a Google Maps Timeline export, as one full-screen flow: where
+ * to look, the guide or progress, and the review where the user ticks which places to add.
  */
 @Composable
 fun ScanScreen(
@@ -126,29 +131,39 @@ fun ScanScreen(
     visits: Map<String, Visit>,
     home: String?,
     onStartDevice: () -> Unit,
-    onAdd: (found: Map<String, PhotoEvidence>, mark: Set<String>, trips: List<FoundTrip>, updates: List<TripUpdate>) -> Unit,
+    onAdd: (found: Map<String, PhotoEvidence>, mark: Set<String>, trips: List<FoundTrip>, updates: List<TripUpdate>, keptCountries: Set<String>) -> Unit,
     onReset: () -> Unit,
     onClose: () -> Unit,
-    /** Ticks changed in the review, by country id, to keep with the finished scan. */
+    /** Ticks changed in the review, by country id, trip key or stop key, kept with the finished scan. */
     onPick: (Map<String, Boolean>) -> Unit = {},
-    /** Reads the Google Takeout zips the user picked. */
-    onImportTakeout: (List<Uri>) -> Unit = {},
-    /** Opens straight on the Google Photos steps, as Settings and the introduction do. */
-    startInTakeout: Boolean = false,
-    /** The user saw why a zip could not be read. */
-    onProblemSeen: () -> Unit = {},
+    /** Reads the Google Maps Timeline JSON file the user picked. */
+    onImportTimeline: (Uri) -> Unit = {},
+    /** Opens straight on the Google Maps Timeline steps, as Settings and the introduction do. */
+    startInTimeline: Boolean = false,
 ) {
-    var mode by rememberSaveable { mutableStateOf(if (startInTakeout) Mode.Takeout else Mode.Choose) }
+    var mode by rememberSaveable { mutableStateOf(if (startInTimeline) Mode.Timeline else Mode.Choose) }
     val ask = rememberPhotoAccess(onGranted = { mode = Mode.Choose; onStartDevice() }, onDenied = { mode = Mode.Denied })
-    val pickZips = rememberZipPicker(onImportTakeout)
+    val pickTimeline = rememberTimelinePicker(onImportTimeline)
     // The steps opened from the choice go back to it; opened on their own, back leaves.
-    BackHandler { if (mode == Mode.Takeout && state is ScanState.Idle && !startInTakeout) mode = Mode.Choose else onClose() }
+    BackHandler { if (mode == Mode.Timeline && state is ScanState.Idle && !startInTimeline) mode = Mode.Choose else onClose() }
+
+    val isTimeline = when (state) {
+        is ScanState.Running -> state.source == ScanSource.Timeline
+        is ScanState.Done -> state.source == ScanSource.Timeline
+        is ScanState.Failed -> state.source == ScanSource.Timeline
+        ScanState.Idle -> mode == Mode.Timeline
+    }
+    val title = when {
+        isTimeline -> "Google Maps Timeline"
+        state is ScanState.Idle && mode == Mode.Choose -> "Fill in your map"
+        else -> "Countries in your photos"
+    }
 
     Box(Modifier.fillMaxSize().safeDrawingPadding(), contentAlignment = Alignment.TopCenter) {
         Column(Modifier.widthIn(max = 680.dp).fillMaxSize()) {
             Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    if (mode == Mode.Takeout && state is ScanState.Idle) "Import from Google Photos" else "Countries in your photos",
+                    title,
                     style = MaterialTheme.typography.titleMedium,
                     modifier = Modifier.weight(1f).padding(start = 8.dp),
                 )
@@ -158,58 +173,58 @@ fun ScanScreen(
                 state is ScanState.Running -> Running(state)
                 state is ScanState.Done -> Review(
                     state, visits, home, onAdd, onPick,
-                    onAgain = if (state.source == ScanSource.Takeout) pickZips else ask,
+                    onAgain = if (state.source == ScanSource.Timeline) pickTimeline else ask,
                 )
                 state is ScanState.Failed -> Message(
-                    "That did not work",
-                    "Something went wrong while reading: ${state.message}",
-                    "Try again", { onReset(); if (state.source == ScanSource.Takeout) pickZips() else ask() },
+                    title = if (state.source == ScanSource.Timeline) "Could not read Timeline" else "That did not work",
+                    body = if (state.source == ScanSource.Timeline) state.message else "Something went wrong while reading: ${state.message}",
+                    action = if (state.source == ScanSource.Timeline) "Choose another file" else "Try again",
+                    onAction = { onReset(); if (state.source == ScanSource.Timeline) pickTimeline() else ask() },
                 )
-                mode == Mode.Takeout -> TakeoutGuide(onPick = pickZips)
+                mode == Mode.Timeline -> TimelineGuide(onPick = pickTimeline)
                 mode == Mode.Denied -> Denied(onRetry = ask)
-                else -> Choose(onDevice = ask, onTakeout = { mode = Mode.Takeout }, onSkip = onClose)
+                else -> Choose(onDevice = ask, onTimeline = { mode = Mode.Timeline }, onSkip = onClose)
             }
         }
-    }
-    if (state is ScanState.Done && state.problem != null) {
-        SeamAlertDialog(
-            onDismissRequest = onProblemSeen,
-            title = { Text("That zip could not be read") },
-            text = { Text(state.problem) },
-            confirmButton = { TextButton(onClick = onProblemSeen) { Text("OK") } },
-        )
     }
 }
 
 @Composable
-private fun Choose(onDevice: () -> Unit, onTakeout: () -> Unit, onSkip: () -> Unit) {
+private fun Choose(onDevice: () -> Unit, onTimeline: () -> Unit, onSkip: () -> Unit) {
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         PhotoPreview()
-        Text(
-            "Stamp reads where your photos were taken and lists the countries with the first and last date " +
-                "you were there. You choose which countries to add.",
-        )
         Source(
             Icons.Filled.PhoneAndroid,
             "Photos on this phone",
-            "Reads the location saved in every photo. Asks to see your photos once. Nothing is uploaded.",
-            "Scan this phone", onDevice,
+            "Reads where your photos were taken. Nothing is uploaded.",
+            "Scan this phone",
+            primary = true,
+            onClick = onDevice,
         )
         Source(
-            Icons.Filled.CloudDownload,
-            "Photos in Google Photos",
-            "For photos that are only in the cloud. Reads a Google Takeout export, which takes a few steps.",
-            "Set up the import", onTakeout,
+            Icons.Filled.Timeline,
+            "Google Maps Timeline",
+            "Reads a Timeline export file from Android Settings. No sign-in, no network.",
+            "Import Timeline",
+            primary = false,
+            onClick = onTimeline,
         )
         TextButton(onClick = onSkip, modifier = Modifier.fillMaxWidth()) { Text("Not now") }
     }
 }
 
 @Composable
-private fun Source(icon: ImageVector, title: String, body: String, action: String, onClick: () -> Unit) {
+private fun Source(
+    icon: ImageVector,
+    title: String,
+    body: String,
+    action: String,
+    primary: Boolean,
+    onClick: () -> Unit,
+) {
     Panel {
         Row(verticalAlignment = Alignment.Top) {
             Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
@@ -220,69 +235,81 @@ private fun Source(icon: ImageVector, title: String, body: String, action: Strin
             }
         }
         Spacer(Modifier.height(12.dp))
-        Button(onClick = onClick, modifier = Modifier.fillMaxWidth()) { Text(action) }
+        if (primary) {
+            Button(onClick = onClick, modifier = Modifier.fillMaxWidth()) { Text(action) }
+        } else {
+            OutlinedButton(onClick = onClick, modifier = Modifier.fillMaxWidth()) { Text(action) }
+        }
     }
 }
 
-/** The Takeout steps, with Google's own button names, and the file picker at the end. */
+/** Short steps to export Timeline from Android Settings, then pick the JSON file. */
 @Composable
-fun TakeoutGuide(onPick: () -> Unit) {
+fun TimelineGuide(onPick: () -> Unit) {
     val context = LocalContext.current
-    Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(20.dp),
-    ) {
-        PhotoPreview()
-        // Big enough for few parts, small enough that one fits on this phone with room to spare.
-        val size = androidx.compose.runtime.remember {
-            Takeout.partSizeFor(runCatching { android.os.StatFs(android.os.Environment.getDataDirectory().path).availableBytes }.getOrDefault(0L))
+    Column(Modifier.fillMaxSize()) {
+        Column(
+            Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(20.dp),
+        ) {
+            TimelinePreview()
+            Step(1, "Export from Android Settings") {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(
+                        "Settings → Location → Location services → Timeline → Export Timeline data",
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.Medium,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                    )
+                }
+                Spacer(Modifier.height(10.dp))
+                OutlinedButton(onClick = {
+                    runCatching { context.startActivity(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)) }
+                }) { Text("Open Location settings") }
+            }
+            Step(2, "Choose the exported JSON file") {
+                Text(
+                    "Stamp reads the file on this phone with no Google sign-in and no network. " +
+                        "Every country, town and trip shows its dates, visits and confidence so you can untick anything wrong before saving.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
-        Step(1, "Ask Google for an export") {
-            Text(
-                "Open Google Takeout with only Google Photos picked. Tap Next step, keep Send download link " +
-                    "via email and Export once, choose .zip and $size GB, then tap Create export.",
-                style = MaterialTheme.typography.bodyMedium,
-            )
-            Spacer(Modifier.height(8.dp))
-            OutlinedButton(onClick = {
-                runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(Takeout.TAKEOUT_URL))) }
-            }) { Text("Open Google Takeout") }
-        }
-        Step(2, "Wait for Google's email") {
-            Text(
-                "It takes a few hours, or a day or two for a big library. Stamp can be closed meanwhile.",
-                style = MaterialTheme.typography.bodyMedium,
-            )
-        }
-        Step(3, "Download one part at a time") {
-            Text(
-                "Open your export and tap Download on part 1. When it finishes, tap Open and pick Stamp. " +
-                    "Stamp reads it, deletes it and brings you back for the next part, so only one part is " +
-                    "ever on the phone. The countries from every part wait for you in one list.",
-                style = MaterialTheme.typography.bodyMedium,
-            )
-            Spacer(Modifier.height(8.dp))
-            Button(onClick = { openUrl(context, Takeout.MANAGE_URL) }) { Text("Open your export") }
-            Spacer(Modifier.height(16.dp))
-            Text(
-                "Rather use a computer? Download the parts there and open Stamp's Google Photos page. It " +
-                    "reads them in the browser and saves one small file for this phone.",
-                style = MaterialTheme.typography.bodyMedium,
-            )
-            Spacer(Modifier.height(8.dp))
-            OutlinedButton(onClick = {
-                val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, Takeout.COMPUTER_URL)
-                runCatching { context.startActivity(Intent.createChooser(send, null)) }
-            }) { Text("Send the page to a computer") }
-        }
-        Step(4, "Or choose them here") {
-            Text(
-                "Zips already on this phone, or the stamp-google-photos.zip the computer saved. Only the " +
-                    "place and date of each photo are kept, and they stay after the zips are gone.",
-                style = MaterialTheme.typography.bodyMedium,
-            )
-            Spacer(Modifier.height(8.dp))
-            OutlinedButton(onClick = onPick) { Text("Choose the zip files") }
+        Button(
+            onClick = onPick,
+            modifier = Modifier.fillMaxWidth().padding(16.dp),
+        ) { Text("Choose Timeline file") }
+    }
+}
+
+/** Sample rows showing what Timeline review rows look like, including visits and confidence. */
+@Composable
+private fun TimelinePreview() {
+    val rows = listOf(
+        Triple("🇯🇵", "Japan", "2 Apr 2023 to 16 Apr 2023 · 14 visits · 92% confidence"),
+        Triple("🇵🇹", "Portugal", "14 Aug 2021 to 3 Jun 2024 · 28 visits · 88% confidence"),
+        Triple("🇲🇦", "Morocco", "20 Mar 2019 · 1 visit · 35% confidence"),
+    )
+    Panel {
+        Text(
+            "Example", style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        rows.forEachIndexed { idx, (flag, name, line) ->
+            Row(Modifier.padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(flag, style = MaterialTheme.typography.titleLarge)
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(name, fontWeight = FontWeight.Medium)
+                    Text(line, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Checkbox(checked = idx < 2, onCheckedChange = null)
+            }
         }
     }
 }
@@ -299,7 +326,7 @@ private fun Step(n: Int, title: String, body: @Composable () -> Unit) {
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(title, fontWeight = FontWeight.Medium)
-            Spacer(Modifier.height(4.dp))
+            Spacer(Modifier.height(6.dp))
             body()
         }
     }
@@ -334,24 +361,39 @@ fun PhotoPreview() {
 
 @Composable
 private fun Running(state: ScanState.Running) {
+    val timeline = state.source == ScanSource.Timeline
     Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(
-            if (state.total == 0) "Getting started" else "Checked %,d of %,d photos".format(state.checked, state.total),
+            when {
+                timeline && state.found.isNotEmpty() -> "Reading Timeline · ${countries(state.found.size)} so far"
+                timeline -> "Reading Timeline"
+                state.total == 0 -> "Getting started"
+                else -> "Checked %,d of %,d photos".format(state.checked, state.total)
+            },
             fontWeight = FontWeight.Medium,
         )
-        LinearProgressIndicator(
-            progress = { if (state.total == 0) 0f else state.checked.toFloat() / state.total },
-            modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)),
-            gapSize = 0.dp,
-            drawStopIndicator = {},
-        )
+        if (state.total == 0 && timeline) {
+            LinearProgressIndicator(
+                modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)),
+                gapSize = 0.dp,
+            )
+        } else {
+            LinearProgressIndicator(
+                progress = { if (state.total == 0) 0f else (state.checked.toFloat() / state.total).coerceIn(0f, 1f) },
+                modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)),
+                gapSize = 0.dp,
+                drawStopIndicator = {},
+            )
+        }
         Text(
             "You can leave this screen. It keeps going and the result waits in Passport.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         LazyColumn(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            items(state.found, key = { it.country.id }) { f -> FoundRow(f, checked = null, note = null, onToggle = {}) }
+            items(state.found, key = { it.country.id }) { f ->
+                FoundRow(f, timeline = timeline, checked = null, note = null, onToggle = {})
+            }
         }
     }
 }
@@ -361,52 +403,55 @@ private fun Review(
     state: ScanState.Done,
     visits: Map<String, Visit>,
     home: String?,
-    onAdd: (found: Map<String, PhotoEvidence>, mark: Set<String>, trips: List<FoundTrip>, updates: List<TripUpdate>) -> Unit,
+    onAdd: (found: Map<String, PhotoEvidence>, mark: Set<String>, trips: List<FoundTrip>, updates: List<TripUpdate>, keptCountries: Set<String>) -> Unit,
     onPick: (Map<String, Boolean>) -> Unit,
     onAgain: () -> Unit,
 ) {
-    val context = LocalContext.current
-    val parts = state.parts
-    parts?.let { DeleteParts(it.uris) }
-    val nextPart = { openUrl(context, Takeout.MANAGE_URL) }
-    if (state.found.isEmpty() && parts != null) {
-        Message(
-            partsLine(parts, state.skipped), "No photo in the parts so far has a location.", nextLabel(parts), nextPart,
-            secondary = "Finish" to { onAdd(emptyMap(), emptySet(), emptyList(), emptyList()) },
-        )
-        return
-    }
+    val timeline = state.source == ScanSource.Timeline
     if (state.found.isEmpty()) {
         val body = when {
-            state.source == ScanSource.Takeout && state.total == 0 ->
-                "Those files hold no Google Photos. Choose the zips from the Takeout email."
-            state.source == ScanSource.Takeout ->
-                "None of the %,d photos in the export has a location. Google keeps one only when the camera or you added it."
-                    .format(state.total)
+            timeline ->
+                "This Timeline file has no places with a location. Make sure Timeline is turned on in Android Settings and has saved visits."
             state.total == 0 ->
                 "Stamp could not see any photos. If you gave access to selected photos only, pick more and scan again."
             else ->
                 "None of your %,d photos has a location saved. Turn on location in your camera app and new photos will have one."
                     .format(state.total)
         }
-        Message("No countries found", body, "Try again", onAgain)
+        Message(
+            "No countries found",
+            body,
+            if (timeline) "Choose another file" else "Try again",
+            onAgain,
+        )
         return
     }
-    // Unmarked countries and Want to go ones can be ticked: photos from a place prove a visit.
+    // Unmarked countries and Want to go ones can be ticked.
     fun tickable(id: String) = visits[id]?.state?.counts != true
     // A country the user has not touched starts ticked. The ticks live in the scan's state,
     // so leaving the review and coming back keeps them.
     fun ticked(id: String) = tickable(id) && (state.picks[id] ?: true)
     val open = state.found.map { it.country.id }.filter(::tickable)
     val newCount = open.count(::ticked)
+
+    fun stopKey(trip: FoundTrip, stop: FoundStop) = "${trip.key}:${stop.city.id}"
+    fun stopTicked(trip: FoundTrip, stop: FoundStop) = state.picks[stopKey(trip, stop)] ?: true
+    fun keptStops(trip: FoundTrip) = if (!timeline) trip.stops else trip.stops.filter { stopTicked(trip, it) }
+
     // Found trips start ticked too, under their own key in the same picks. A trip goes only
     // with its countries: one through a country the user unticked is unticked with it, since
     // adding it would mark that country after all.
-    fun tripTicked(t: FoundTrip) = (state.picks[t.key] ?: true) && t.lands.all { !tickable(it) || ticked(it) }
+    fun tripTicked(t: FoundTrip) =
+        (state.picks[t.key] ?: true) &&
+            keptStops(t).isNotEmpty() &&
+            t.lands.all { !tickable(it) || ticked(it) }
     val tripCount = state.trips.count(::tripTicked)
-    // Trips the user has that the photos fill in go in too, unless unticked here.
+    // Trips the user has that the scan fills in go in too, unless unticked here.
     fun updateTicked(u: TripUpdate) = (state.picks[u.key] ?: true) && u.lands.all { !tickable(it) || ticked(it) }
     val updateCount = state.updates.count(::updateTicked)
+
+    val expandedTrips = remember { mutableStateMapOf<String, Boolean>() }
+
     Column(Modifier.fillMaxSize()) {
         Row(
             // The end padding lines the box up with the row boxes under it.
@@ -414,8 +459,14 @@ private fun Review(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                (parts?.let { partsLine(it, state.skipped) + " " } ?: "") +
-                    "Found ${countries(state.found.size)} in %,d photos with a location.".format(state.located),
+                when {
+                    timeline && state.located > 0 ->
+                        "Found ${countries(state.found.size)} in %,d Timeline visits.".format(state.located)
+                    timeline ->
+                        "Found ${countries(state.found.size)} from Timeline paths."
+                    else ->
+                        "Found ${countries(state.found.size)} in %,d photos with a location.".format(state.located)
+                },
                 modifier = Modifier.weight(1f),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -440,16 +491,49 @@ private fun Review(
             if (state.trips.isNotEmpty()) {
                 item(key = "trips") { SectionLabel(if (state.trips.size == 1) "1 trip" else "${state.trips.size} trips") }
                 items(state.trips, key = { it.key }) { t ->
-                    TripRow(t, tripTicked(t)) {
-                        // Ticking a trip ticks the countries it goes to as well.
-                        onPick(if (tripTicked(t)) mapOf(t.key to false) else mapOf(t.key to true) + t.lands.associateWith { true })
+                    val expanded = timeline && (expandedTrips[t.key] == true)
+                    val activeStops = keptStops(t)
+                    TripRow(
+                        t = t,
+                        timeline = timeline,
+                        shownStops = activeStops,
+                        checked = tripTicked(t),
+                        expanded = expanded,
+                        onExpand = if (timeline && t.stops.size > 1) {
+                            { expandedTrips[t.key] = !expanded }
+                        } else null,
+                        onToggle = {
+                            if (tripTicked(t)) {
+                                onPick(mapOf(t.key to false))
+                            } else {
+                                // Ticking a trip ticks its countries and restores its towns if all were unticked.
+                                val restoreStops = if (activeStops.isEmpty()) t.stops.associate { stopKey(t, it) to true } else emptyMap()
+                                onPick(mapOf(t.key to true) + t.lands.associateWith { true } + restoreStops)
+                            }
+                        },
+                    )
+                    if (expanded) {
+                        Column(Modifier.padding(start = 48.dp, bottom = 4.dp)) {
+                            t.stops.forEach { stop ->
+                                val sChecked = tripTicked(t) && stopTicked(t, stop)
+                                StopRow(stop, checked = sChecked) {
+                                    val next = !stopTicked(t, stop)
+                                    val changes = mutableMapOf(stopKey(t, stop) to next)
+                                    if (next) {
+                                        changes[t.key] = true
+                                        t.lands.forEach { changes[it] = true }
+                                    }
+                                    onPick(changes)
+                                }
+                            }
+                        }
                     }
                 }
             }
             if (state.updates.isNotEmpty()) {
                 item(key = "updates") { SectionLabel("Your trips") }
                 items(state.updates, key = { it.key }) { u ->
-                    UpdateRow(u, updateTicked(u)) {
+                    UpdateRow(u, timeline = timeline, checked = updateTicked(u)) {
                         onPick(if (updateTicked(u)) mapOf(u.key to false) else mapOf(u.key to true) + u.lands.associateWith { true })
                     }
                 }
@@ -459,54 +543,37 @@ private fun Review(
             }
             items(state.found, key = { it.country.id }) { f ->
                 val existing = visits[f.country.id]
+                val evText = if (timeline) foundEvidenceLine(f) else evidenceLine(f.evidence)
                 val note = when {
-                    f.country.id == home -> "Home · ${evidenceLine(f.evidence)}"
+                    f.country.id == home -> "Home · $evText"
                     existing != null && existing.state.counts ->
-                        "Already marked ${existing.state.label.lowercase()} · ${evidenceLine(f.evidence)}"
-                    existing != null -> "Was want to go · ${evidenceLine(f.evidence)}"
+                        "Already marked ${existing.state.label.lowercase()} · $evText"
+                    existing != null -> "Was want to go · $evText"
                     else -> null
                 }
                 FoundRow(
                     f,
+                    timeline = timeline,
                     checked = if (tickable(f.country.id)) ticked(f.country.id) else null,
                     note = note,
                     onToggle = { onPick(mapOf(f.country.id to !ticked(f.country.id))) },
                 )
             }
         }
-        val stuck = parts?.uris?.count { partsGone[it] == false } ?: 0
-        if (parts != null && stuck > 0) {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    when {
-                        stuck > 1 -> "$stuck parts are still on the phone."
-                        parts.uris.size == 1 && parts.last != null -> "Part ${parts.last} is still on the phone."
-                        else -> "A part is still on the phone."
-                    },
-                    Modifier.weight(1f),
-                )
-                TextButton(onClick = {
-                    runCatching { context.startActivity(Intent(android.app.DownloadManager.ACTION_VIEW_DOWNLOADS)) }
-                }) { Text("Open Downloads") }
-            }
-        }
-        if (parts != null) {
-            OutlinedButton(onClick = nextPart, modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 16.dp)) {
-                Text(nextLabel(parts))
-            }
-        } else if (state.source == ScanSource.Takeout) {
-            OutlinedButton(onClick = onAgain, modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 16.dp)) {
-                Text("Add another zip")
-            }
-        }
         Button(
             onClick = {
-                // Dates go onto every found country that is or will be marked.
                 val mark = open.filter(::ticked).toSet()
-                onAdd(
-                    state.found.associate { it.country.id to it.evidence }, mark,
-                    state.trips.filter(::tripTicked), state.updates.filter(::updateTicked),
-                )
+                // Only countries already marked (Visited/Lived) or ticked here receive dates and heat-map points.
+                val keptCountries = state.found.map { it.country.id }
+                    .filter { it in mark || visits[it]?.state?.counts == true }
+                    .toSet()
+                val keptFound = state.found.filter { it.country.id in keptCountries }
+                    .associate { it.country.id to it.evidence }
+                val keptTrips = state.trips.filter(::tripTicked).mapNotNull { t ->
+                    val stops = keptStops(t)
+                    if (stops.isEmpty()) null else t.copy(stops = stops)
+                }
+                onAdd(keptFound, mark, keptTrips, state.updates.filter(::updateTicked), keptCountries)
             },
             modifier = Modifier.fillMaxWidth().padding(16.dp),
         ) {
@@ -516,93 +583,29 @@ private fun Review(
 }
 
 /**
- * "Part 3 read." or, for a part handed over twice, "Part 3 was read before." Several picked at
- * once read "3 parts read."
+ * Formats what a Timeline match rests on: date span, number of visits, and Google's confidence
+ * when the file gave one.
  */
-private fun partsLine(p: Parts, skipped: Int = 0): String {
-    val read = when {
-        p.uris.size > 1 -> "${p.uris.size} parts read."
-        p.uris.isEmpty() -> ""
-        else -> (p.last?.let { "Part $it" } ?: "That part").let { if (p.again) "$it was read before." else "$it read." }
+internal fun timelineEvidenceLine(
+    evidence: PhotoEvidence,
+    visits: Int?,
+    confidence: Double?,
+    pathOnly: Boolean = false,
+): String {
+    val parts = ArrayList<String>(3)
+    parts += evidenceLine(evidence)
+    when {
+        pathOnly || visits == 0 -> parts += "path\u00A0only"
+        visits != null && visits > 0 -> parts += if (visits == 1) "1\u00A0visit" else "%,d\u00A0visits".format(visits)
     }
-    val so = if (p.count > 1) "${p.count} parts so far." else ""
-    val other = when (skipped) {
-        0 -> ""
-        1 -> "1 file was not part of this export."
-        else -> "$skipped files were not part of this export."
+    if (confidence != null) {
+        parts += "${(confidence * 100).roundToInt()}%\u00A0confidence"
     }
-    return listOf(read, so, other).filter { it.isNotEmpty() }.joinToString(" ").ifEmpty { "Nothing new was read." }
+    return parts.joinToString(" · ")
 }
 
-private fun nextLabel(p: Parts): String =
-    if (p.numbers.isNotEmpty()) "Download part ${p.next}" else "Download the next part"
-
-private fun openUrl(context: android.content.Context, url: String) {
-    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
-}
-
-/** Parts asked about already, so coming back to the review never asks to delete one twice. */
-private val partsAsked = mutableSetOf<String>()
-
-/** What became of each part Stamp tried to delete, by uri: true once it is gone. */
-private val partsGone = androidx.compose.runtime.mutableStateMapOf<String, Boolean>()
-
-/**
- * The part as a MediaStore file, which Android's delete question takes: straight from a media
- * address, or looked up from a document one, as the Files app hands over. Null otherwise.
- */
-private fun mediaFile(context: android.content.Context, u: Uri): Uri? {
-    val media = when {
-        u.authority == android.provider.MediaStore.AUTHORITY -> u
-        Build.VERSION.SDK_INT >= 29 && android.provider.DocumentsContract.isDocumentUri(context, u) ->
-            runCatching { android.provider.MediaStore.getMediaUri(context, u) }.getOrNull()
-        else -> null
-    } ?: return null
-    // Android refuses a request for a Downloads address; the same item as a file is fine.
-    return runCatching {
-        android.provider.MediaStore.Files.getContentUri(media.pathSegments[0], android.content.ContentUris.parseId(media))
-    }.getOrNull()
-}
-
-/**
- * Deletes a Takeout part once it is read, so the phone only ever holds one. A part Stamp
- * may not delete itself, a download another app saved, gets Android's own delete question.
- */
-@Composable
-private fun DeleteParts(uris: List<String>) {
-    val context = LocalContext.current
-    // Parts Android has to ask about, all in one question rather than one sheet each.
-    var asking by remember { mutableStateOf(emptyList<String>()) }
-    val ask = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { r ->
-        asking.forEach { partsGone[it] = r.resultCode == android.app.Activity.RESULT_OK }
-    }
-    androidx.compose.runtime.LaunchedEffect(uris) {
-        val fresh = uris.filter { partsAsked.add(it) }
-        if (fresh.isEmpty()) return@LaunchedEffect
-        val resolver = context.contentResolver
-        val left = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-            fresh.filterNot { uri ->
-                val u = Uri.parse(uri)
-                val gone = (android.provider.DocumentsContract.isDocumentUri(context, u) &&
-                    runCatching { android.provider.DocumentsContract.deleteDocument(resolver, u) }.getOrDefault(false)) ||
-                    runCatching { resolver.delete(u, null, null) > 0 }.getOrDefault(false)
-                if (gone) partsGone[uri] = true
-                gone
-            }
-        }
-        if (left.isEmpty()) return@LaunchedEffect
-        val items = if (Build.VERSION.SDK_INT >= 30) left.associateWith { mediaFile(context, Uri.parse(it)) } else emptyMap()
-        left.filter { items[it] == null }.forEach { partsGone[it] = false }
-        val askable = left.filter { items[it] != null }
-        if (askable.isEmpty()) return@LaunchedEffect
-        val asked = runCatching {
-            val sender = android.provider.MediaStore.createDeleteRequest(resolver, askable.mapNotNull { items[it] }).intentSender
-            asking = askable
-            ask.launch(androidx.activity.result.IntentSenderRequest.Builder(sender).build())
-        }.isSuccess
-        if (!asked) askable.forEach { partsGone[it] = false }
-    }
-}
+private fun foundEvidenceLine(f: Found): String =
+    timelineEvidenceLine(f.evidence, f.visits, f.confidence, f.pathOnly)
 
 /**
  * "Add 3 countries and 2 trips", "Update 1 trip" when only trips the user has are filled in,
@@ -622,9 +625,18 @@ internal fun addLabel(countries: Int, trips: Int, updates: Int = 0): String {
     }
 }
 
-/** A trip the user has that the photos fill in: the towns it gains, and which trip. */
+/** A trip the user has that the scan fills in: the towns it gains, and which trip. */
 @Composable
-private fun UpdateRow(u: TripUpdate, checked: Boolean, onToggle: () -> Unit) {
+private fun UpdateRow(u: TripUpdate, timeline: Boolean, checked: Boolean, onToggle: () -> Unit) {
+    val stopVisits = u.stops.sumOf { it.visits }
+    val confList = u.stops.mapNotNull { it.confidence }
+    val meanConf = if (confList.isNotEmpty()) confList.average() else null
+    val subtitle = listOfNotNull(
+        u.trip.name.ifBlank { null },
+        (u.trip.date ?: u.date)?.label,
+        if (timeline && stopVisits > 0) (if (stopVisits == 1) "1\u00A0visit" else "%,d\u00A0visits".format(stopVisits)) else null,
+        if (timeline && meanConf != null) "${(meanConf * 100).roundToInt()}%\u00A0confidence" else null,
+    ).joinToString(" · ")
     Row(
         Modifier
             .fillMaxWidth()
@@ -645,7 +657,7 @@ private fun UpdateRow(u: TripUpdate, checked: Boolean, onToggle: () -> Unit) {
                 fontWeight = FontWeight.Medium,
             )
             Text(
-                listOfNotNull(u.trip.name.ifBlank { null }, (u.trip.date ?: u.date)?.label).joinToString(" · "),
+                subtitle,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -664,14 +676,28 @@ private fun SectionLabel(text: String) {
     )
 }
 
-/** A trip the photos show: its towns in order, and when. */
+/** A trip the scan found: its towns in order, and when (plus visits & confidence for Timeline). */
 @Composable
-private fun TripRow(t: FoundTrip, checked: Boolean, onToggle: () -> Unit) {
+private fun TripRow(
+    t: FoundTrip,
+    timeline: Boolean,
+    shownStops: List<FoundStop>,
+    checked: Boolean,
+    expanded: Boolean,
+    onExpand: (() -> Unit)?,
+    onToggle: () -> Unit,
+) {
+    val stopsForName = shownStops.ifEmpty { t.stops }
+    val subtitle = if (timeline) {
+        timelineEvidenceLine(PhotoEvidence(t.startMs, t.endMs), t.visits.takeIf { it > 0 }, t.confidence, pathOnly = t.visits == 0)
+    } else {
+        evidenceLine(PhotoEvidence(t.startMs, t.endMs))
+    }
     Row(
         Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
-            .clickable(onClick = onToggle)
+            .clickable(onClick = onExpand ?: onToggle)
             .padding(vertical = 8.dp, horizontal = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -682,9 +708,53 @@ private fun TripRow(t: FoundTrip, checked: Boolean, onToggle: () -> Unit) {
         )
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
-            Text(townsLine(t.stops.map { it.city.name }), fontWeight = FontWeight.Medium)
+            Text(townsLine(stopsForName.map { it.city.name }), fontWeight = FontWeight.Medium)
             Text(
-                evidenceLine(PhotoEvidence(t.startMs, t.endMs)),
+                subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        if (onExpand != null) {
+            IconButton(onClick = onExpand) {
+                Icon(
+                    if (expanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                    contentDescription = if (expanded) "Hide towns" else "Show towns",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        Checkbox(checked = checked, onCheckedChange = { onToggle() })
+    }
+}
+
+/** One town inside a Timeline trip, showing its dates, visits and confidence, tickable on its own. */
+@Composable
+private fun StopRow(stop: FoundStop, checked: Boolean, onToggle: () -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .clickable(onClick = onToggle)
+            .padding(vertical = 6.dp, horizontal = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            Icons.Outlined.LocationOn,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(18.dp),
+        )
+        Spacer(Modifier.width(10.dp))
+        Column(Modifier.weight(1f)) {
+            Text(stop.city.name, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+            Text(
+                timelineEvidenceLine(
+                    PhotoEvidence(stop.firstMs, stop.lastMs),
+                    stop.visits.takeIf { it > 0 },
+                    stop.confidence,
+                    pathOnly = stop.visits == 0,
+                ),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -700,7 +770,7 @@ internal fun townsLine(names: List<String>): String = when {
 }
 
 @Composable
-private fun FoundRow(f: Found, checked: Boolean?, note: String?, onToggle: () -> Unit) {
+private fun FoundRow(f: Found, timeline: Boolean, checked: Boolean?, note: String?, onToggle: () -> Unit) {
     Row(
         Modifier
             .fillMaxWidth()
@@ -714,7 +784,7 @@ private fun FoundRow(f: Found, checked: Boolean?, note: String?, onToggle: () ->
         Column(Modifier.weight(1f)) {
             Text(f.country.name, fontWeight = FontWeight.Medium)
             Text(
-                note ?: evidenceLine(f.evidence),
+                note ?: if (timeline) foundEvidenceLine(f) else evidenceLine(f.evidence),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

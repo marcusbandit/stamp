@@ -26,7 +26,7 @@ F-Droid read:
 
 - Does the app collect or share any of the required user data types? **No.**
 - Data is processed on the device only, so nothing counts as collected. Photo locations, the
-  places read from a Google Takeout export, and the rough location (once per launch, and hourly
+  places read from a Google Maps Timeline export chosen by the user, and the rough location (once per launch, and hourly
   when the user turns the heat map on) are read on the device and never transmitted. The internet
   permission is used only for public map data: rail and road files asked for by country code, and
   a tapped city's outline from OpenStreetMap asked for by the city's name, country code and centre.

@@ -4,7 +4,7 @@ title: Stamp privacy policy
 
 # Stamp privacy policy
 
-Last updated 20 November 2026, for reading a Google Photos export on a computer.
+Last updated 14 December 2026, for importing Google Maps Timeline on the phone and removing Google Takeout import.
 
 Stamp keeps everything you enter on your phone. It has no account, no ads and no analytics, and
 it never sends your marks, trips, places or photos anywhere.
@@ -23,18 +23,10 @@ changed or sent anywhere.
 When you attach a photo or video to a visit or a place, Stamp keeps a link to that file so it can
 show it later. The file stays where it is in your gallery.
 
-When you import from Google Photos, you download a Google Takeout export yourself and choose its
-zip files in Stamp. Stamp reads only the small location files inside, the place and date of each
-photo, and never the pictures. Stamp never signs in to your Google account.
-
-A big export can also come to the phone one part at a time. When a part finishes downloading
-and you open it in Stamp, Stamp reads its location files and then deletes the part, asking
-Android first when another app saved it, so the phone only ever holds one part.
-
-An export too big for the phone can be read on a computer instead, on Stamp's page at
-marcusbandit.github.io/stamp/takeout. The page reads the zips inside your browser, uploads
-nothing and is not allowed to reach the network. It saves the place and date of each photo as
-one small file, which you move to the phone and choose in Stamp.
+When you import from Google Maps Timeline, you export your Timeline JSON file yourself from
+Android's Location settings and choose it in Stamp with the system file picker. Stamp reads the
+file directly on your phone, with no Google sign-in and no network, and shows every country, town
+and trip for you to review before anything is saved.
 
 If you turn on the hourly look for the heat map, Stamp asks the phone's own location service
 for its rough position about once an hour, at a random moment, also while Stamp is closed. The

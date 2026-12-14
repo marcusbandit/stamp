@@ -115,8 +115,8 @@ class AppState(
     val onOpenScan: () -> Unit,
     /** Starts over: drops a finished or failed scan and opens the choice of source. */
     val onOpenNewScan: () -> Unit,
-    /** Opens the Google Photos import on its steps. */
-    val onOpenTakeout: () -> Unit = {},
+    /** Opens the Google Maps Timeline import on its steps. */
+    val onOpenTimeline: () -> Unit = {},
     val onFocused: () -> Unit,
     val onOpenCountry: (String) -> Unit,
     val onIntro: () -> Unit,
@@ -203,8 +203,8 @@ fun Root(app: StampApp, launches: kotlinx.coroutines.flow.MutableStateFlow<com.m
     val atlas by produceState<Atlas?>(null) { value = app.atlas.await() }
     var onboarded by rememberSaveable { mutableStateOf(app.flags.get(FLAG_ONBOARDED)) }
     var scanOpen by rememberSaveable { mutableStateOf(false) }
-    // The scan opened on the Google Photos steps, from Settings or the introduction.
-    var scanTakeout by rememberSaveable { mutableStateOf(false) }
+    // The scan opened on the Google Maps Timeline steps, from Settings or the introduction.
+    var scanTimeline by rememberSaveable { mutableStateOf(false) }
     val proOwned by app.pro.unlocked.collectAsStateWithLifecycle()
     // The introduction opened again from Settings: shown over the app, which keeps its place.
     var replaying by rememberSaveable { mutableStateOf(false) }
@@ -230,11 +230,11 @@ fun Root(app: StampApp, launches: kotlinx.coroutines.flow.MutableStateFlow<com.m
                 proPrice = app.pro.price.collectAsStateWithLifecycle().value,
                 backupFolder = backupFolder?.name,
                 onBackupFolder = app::setBackupFolder,
-                onTakeout = {
+                onTimeline = {
                     if (app.scanner.state.value !is ScanState.Running) app.scanner.cancel()
                     app.flags.set(FLAG_ONBOARDED, true)
                     onboarded = true
-                    scanTakeout = true
+                    scanTimeline = true
                     scanOpen = true
                 },
                 onDone = { openScan ->
@@ -247,8 +247,8 @@ fun Root(app: StampApp, launches: kotlinx.coroutines.flow.MutableStateFlow<com.m
             App(
                 app, a, scanOpen,
                 onScanOpen = { scanOpen = it },
-                scanTakeout = scanTakeout,
-                onScanTakeout = { scanTakeout = it },
+                scanTimeline = scanTimeline,
+                onScanTimeline = { scanTimeline = it },
                 onIntro = { replaying = true },
                 launches = launches,
                 // A shortcut or a shared photo while the introduction is open again: the
@@ -274,10 +274,10 @@ fun Root(app: StampApp, launches: kotlinx.coroutines.flow.MutableStateFlow<com.m
                         proPrice = app.pro.price.collectAsStateWithLifecycle().value,
                         backupFolder = backupFolder?.name,
                         onBackupFolder = app::setBackupFolder,
-                        onTakeout = {
+                        onTimeline = {
                             if (app.scanner.state.value !is ScanState.Running) app.scanner.cancel()
                             replaying = false
-                            scanTakeout = true
+                            scanTimeline = true
                             scanOpen = true
                         },
                         onDone = { openScan ->
@@ -299,8 +299,8 @@ private fun App(
     scanOpen: Boolean,
     onScanOpen: (Boolean) -> Unit,
     onIntro: () -> Unit,
-    scanTakeout: Boolean = false,
-    onScanTakeout: (Boolean) -> Unit = {},
+    scanTimeline: Boolean = false,
+    onScanTimeline: (Boolean) -> Unit = {},
     launches: kotlinx.coroutines.flow.MutableStateFlow<com.marcusrosado.stamp.Launch?> = kotlinx.coroutines.flow.MutableStateFlow(null),
     onLaunch: () -> Unit = {},
 ) {
@@ -547,7 +547,6 @@ private fun App(
         if (land == null) undo.say("That spot isn't in any country")
     }
     val onScanOpenNow by rememberUpdatedState(onScanOpen)
-    val onScanTakeoutNow by rememberUpdatedState(onScanTakeout)
     val onLaunchNow by rememberUpdatedState(onLaunch)
     // A shortcut, a shared photo or a place link, done once the app shows, then forgotten.
     LaunchedEffect(launches) {
@@ -579,11 +578,6 @@ private fun App(
                 }
                 is com.marcusrosado.stamp.Launch.Place ->
                     showSpot(atlas.locate(l.lat, l.lon), Focus(l.lat, l.lon, (l.zoom ?: CITY_ZOOM).coerceIn(1.0, HOME_ZOOM)))
-                // A Takeout part from the browser: read it on top of the parts before, then
-                // show what all of them found so far.
-                is com.marcusrosado.stamp.Launch.TakeoutPart ->
-                    if (app.scanner.importTakeoutPart(android.net.Uri.parse(l.uri))) { onScanTakeoutNow(true); onScanOpenNow(true) }
-                    else undo.say(if (app.scanner.reading) "Stamp is still reading the last part" else "Stamp is still scanning your photos")
                 com.marcusrosado.stamp.Launch.Unreadable -> undo.say("Stamp can't find a place in that link")
             }
         }
@@ -688,12 +682,12 @@ private fun App(
             onOpenScan = { onScanOpen(true) },
             onOpenNewScan = {
                 if (scan !is ScanState.Running) app.scanner.cancel()
-                onScanTakeout(false)
+                onScanTimeline(false)
                 onScanOpen(true)
             },
-            onOpenTakeout = {
+            onOpenTimeline = {
                 if (scan !is ScanState.Running) app.scanner.cancel()
-                onScanTakeout(true)
+                onScanTimeline(true)
                 onScanOpen(true)
             },
             onFocused = { focus = null },
@@ -852,7 +846,7 @@ private fun App(
                     visits = visits,
                     home = home,
                     onStartDevice = { app.flags.set(FLAG_SCANNED, true); app.scanner.start() },
-                    onAdd = { found, mark, trips, updates ->
+                    onAdd = { found, mark, trips, updates, keptCountries ->
                         val add = {
                             app.visits.addFromPhotos(found, mark)
                             app.visits.addFoundTrips(trips)
@@ -860,18 +854,17 @@ private fun App(
                         }
                         if (mark.isEmpty() && trips.isEmpty() && updates.isEmpty()) add()
                         else undo.run(addedLine(mark.size, trips.size, updates.size)) { add() }
-                        // Only a part-by-part review ends its parts; any other scan leaves them waiting.
-                        if ((app.scanner.state.value as? ScanState.Done)?.parts != null) app.scanner.endParts()
+                        app.scanner.commitSeen(keptCountries)
                         app.scanner.cancel()
                         onScanOpen(false)
+                        onScanTimeline(false)
                         destination = Destination.Passport
                     },
                     onPick = { app.scanner.pick(it) },
                     onReset = { app.scanner.cancel() },
-                    onClose = { onScanOpen(false); onScanTakeout(false) },
-                    onImportTakeout = { app.scanner.importTakeout(it) },
-                    onProblemSeen = { app.scanner.problemSeen() },
-                    startInTakeout = scanTakeout,
+                    onClose = { onScanOpen(false); onScanTimeline(false) },
+                    onImportTimeline = { app.flags.set(FLAG_SCANNED, true); app.scanner.importTimeline(it) },
+                    startInTimeline = scanTimeline,
                 )
             }
         }

@@ -206,7 +206,7 @@ fun SettingsScreen(state: AppState, contentPadding: PaddingValues, modifier: Mod
         Found("Theme", Page.Appearance, "look colours colors dark light wallpaper match phone font"),
         Found("Islands and overseas parts", Page.Map, "land mass split corsica hawaii reunion places"),
         Found("Find countries in your photos", Page.Memories, "scan camera gallery"),
-        Found("Import from Google Photos", Page.Memories, "google photos takeout cloud export zip import"),
+        Found("Import from Google Maps Timeline", Page.Memories, "google maps timeline location history json import"),
         Found("Photo access", Page.Memories, "permission allow gallery"),
         Found("Photos on the map", Page.Memories, "previews pictures zoom"),
         Found("Routes between cities", Page.Map, "lines dashed trip path plane train bus walk bike car ferry travel"),
@@ -654,10 +654,11 @@ private fun MemoriesPage(state: AppState, access: PhotoAccess) {
     val context = LocalContext.current
     Category("Your photos")
     Pref("Find countries in your photos", onClick = state.onOpenNewScan)
-    Pref("Import from Google Photos", onClick = state.onOpenTakeout)
     Pref("Photo access", access.value, onClick = {
         context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null)))
     })
+    Category("Location history")
+    Pref("Import from Google Maps Timeline", onClick = state.onOpenTimeline)
     Category("On the map")
     SwitchPref("Photos on the map", "From city zoom in", state.mapPhotos, state.onMapPhotos)
 }
@@ -716,7 +717,9 @@ private fun HeatPage(state: AppState, onPro: () -> Unit) {
     val by = state.seen.groupingBy { it.from }.eachCount()
     Pref("Every hour", placesLabel(by[com.marcusrosado.stamp.data.SeenFrom.Hourly] ?: 0))
     Pref("Photos on this phone", placesLabel(by[com.marcusrosado.stamp.data.SeenFrom.Photo] ?: 0))
-    Pref("Google Photos", placesLabel(by[com.marcusrosado.stamp.data.SeenFrom.GooglePhotos] ?: 0))
+    Pref("Google Maps Timeline", placesLabel(by[com.marcusrosado.stamp.data.SeenFrom.Timeline] ?: 0))
+    val legacyPhotos = by[com.marcusrosado.stamp.data.SeenFrom.GooglePhotos] ?: 0
+    if (legacyPhotos > 0) Pref("Google Photos", placesLabel(legacyPhotos))
     if (state.seen.isNotEmpty()) Pref("Clear the heat map", onClick = { clearing = true })
     if (clearing) {
         LossDialog(

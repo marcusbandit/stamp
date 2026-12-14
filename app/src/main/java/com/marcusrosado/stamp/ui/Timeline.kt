@@ -1690,9 +1690,9 @@ fun rangeLabel(from: PartialDate?, to: PartialDate?, now: Boolean = false): Stri
 }
 
 /**
- * The towns the user's photos show during [trip] that it does not stop at: the places seen in
- * the trip's dates from the photo scan and a Google Photos import, and where its own photos
- * were taken. Only towns in the trip's countries count, and nothing near home. A
+ * The towns the user's photos and imported places show during [trip] that it does not stop at:
+ * the places seen in the trip's dates from the photo scan or a Timeline import, and where its
+ * own photos were taken. Only towns in the trip's countries count, and nothing near home. A
  * trip with no dates, or dates as loose as a whole year, has too wide a window to tell.
  */
 private fun photoStopsOf(

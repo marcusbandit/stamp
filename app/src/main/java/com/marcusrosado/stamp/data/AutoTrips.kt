@@ -8,12 +8,21 @@ import kotlin.math.ceil
 import kotlin.math.cos
 import kotlin.math.floor
 
-/** A town a found trip stopped at, with the first and last time a photo puts the user there. */
-data class FoundStop(val city: City, val firstMs: Long, val lastMs: Long, val spots: Int)
+/** A town a found trip stopped at, with the first and last time a photo or Timeline visit puts the user there. */
+data class FoundStop(
+    val city: City,
+    val firstMs: Long,
+    val lastMs: Long,
+    val spots: Int,
+    /** Stationary Timeline visits at this town; 0 when from photos. */
+    val visits: Int = 0,
+    /** Mean Google confidence (0..1) of Timeline visits at this town, or null when not given. */
+    val confidence: Double? = null,
+)
 
 /**
- * A trip a scan found in the photos: days away from home in a row, with the towns in the order
- * they were first seen.
+ * A trip a scan found in the photos or Timeline: days away from home in a row, with the towns in
+ * the order they were first seen.
  */
 data class FoundTrip(
     val startMs: Long,
@@ -24,8 +33,12 @@ data class FoundTrip(
     val land: String = "",
     /** Every land its stops are in, [land] first, counted the same way. */
     val lands: List<String> = listOfNotNull(land.ifEmpty { null }),
+    /** Stationary Timeline visits in this trip; 0 when from photos. */
+    val visits: Int = 0,
+    /** Mean Google confidence (0..1) of Timeline visits in this trip, or null when not given. */
+    val confidence: Double? = null,
 ) {
-    /** Stays the same when the same photos are read again, so a tick in the review sticks to it. */
+    /** Stays the same when the same data is read again, so a tick in the review sticks to it. */
     val key: String get() = "trip-$startMs"
 }
 
@@ -79,7 +92,14 @@ class TownIndex(cities: Iterable<City>) {
 }
 
 /** A town a found trip adds to a trip the user has, as its stop number [at], counted from 0. */
-data class NewStop(val city: City, val at: Int, val arrived: PartialDate, val left: PartialDate)
+data class NewStop(
+    val city: City,
+    val at: Int,
+    val arrived: PartialDate,
+    val left: PartialDate,
+    val visits: Int = 0,
+    val confidence: Double? = null,
+)
 
 /**
  * What a found trip fills in on a trip the user has: towns that fit between its stops, dates of
@@ -100,7 +120,17 @@ data class TripUpdate(
     val key: String get() = "update-$tripId"
 }
 
-/** Groups photo places into trips away from home. */
+/** One located moment fed into [AutoTrips], optionally carrying Timeline visit evidence. */
+data class TimedSpot(
+    val ms: Long,
+    val lat: Double,
+    val lon: Double,
+    val spots: Int = 1,
+    val visits: Int = 0,
+    val probability: Double? = null,
+)
+
+/** Groups photo or Timeline places into trips away from home. */
 object AutoTrips {
     /**
      * The trips in [points]: runs of days with a photo away from home, broken by a day whose
@@ -117,21 +147,33 @@ object AutoTrips {
         homeAt: (LocalDate) -> Pair<Double, Double>? = { null },
         /** Where the user lives now, for a year whose photos show no home. */
         fallback: Pair<Double, Double>? = null,
+    ): List<FoundTrip> = findSpots(
+        points.map { TimedSpot(it.ms, it.lat, it.lon) },
+        towns, zone, homeAt, fallback,
+    )
+
+    /** Same trip-finding as [find], carrying Timeline visit counts and confidence per stop and trip. */
+    fun findSpots(
+        points: List<TimedSpot>,
+        towns: TownIndex,
+        zone: ZoneId = ZoneId.systemDefault(),
+        homeAt: (LocalDate) -> Pair<Double, Double>? = { null },
+        fallback: Pair<Double, Double>? = null,
     ): List<FoundTrip> {
         if (points.isEmpty()) return emptyList()
         val sorted = points.filter { it.ms > 0 }.sortedBy { it.ms }
-        // Photos cluster, hundreds from one spot: look each ~1 km cell up once.
+        // Points cluster, hundreds from one spot: look each ~1 km cell up once.
         val cache = HashMap<Long, City?>()
-        fun town(p: SeenPoint): City? {
+        fun town(p: TimedSpot): City? {
             val k = Math.round(p.lat * 100) * 100_000 + Math.round(p.lon * 100)
             return if (cache.containsKey(k)) cache[k] else towns.townOf(p.lat, p.lon).also { cache[k] = it }
         }
-        fun day(p: SeenPoint) = Instant.ofEpochMilli(p.ms).atZone(zone).toLocalDate()
+        fun day(p: TimedSpot) = Instant.ofEpochMilli(p.ms).atZone(zone).toLocalDate()
 
         val guessed = guessHomes(sorted, zone, ::town)
         fun home(d: LocalDate): Pair<Double, Double>? = homeAt(d) ?: guessed[d.year] ?: fallback ?: guessed.nearest(d.year)
 
-        class Run(val days: MutableList<LocalDate>, val away: MutableList<SeenPoint>)
+        class Run(val days: MutableList<LocalDate>, val away: MutableList<TimedSpot>)
         val runs = ArrayList<Run>()
         var current: Run? = null
         for ((d, list) in sorted.groupBy(::day).toSortedMap()) {
@@ -143,7 +185,7 @@ object AutoTrips {
                 continue
             }
             val last = current?.days?.last()
-            // Days with no photo inside one country are still the same trip, up to a week of them.
+            // Days with no point inside one country are still the same trip, up to a week of them.
             val sameCountry = current != null && town(current.away.last())?.country.let { it != null && it == town(away.first())?.country }
             val gap = if (sameCountry) LONG_GAP_DAYS else GAP_DAYS
             if (current == null || last == null || last.plusDays(gap + 1L) < d) {
@@ -153,30 +195,53 @@ object AutoTrips {
             current.away += away
         }
         return runs.mapNotNull { run ->
-            class Seen(val city: City, var first: Long, var last: Long, var spots: Int)
-            val byTown = LinkedHashMap<String, Seen>()
+            class SeenTown(val city: City, var first: Long, var last: Long, var spots: Int, var visits: Int, var probSum: Double, var probCount: Int)
+            val byTown = LinkedHashMap<String, SeenTown>()
+            var tripVisits = 0
+            var tripProbSum = 0.0
+            var tripProbCount = 0
             for (p in run.away) {
+                tripVisits += p.visits
+                if (p.visits > 0 && p.probability != null) {
+                    tripProbSum += p.probability
+                    tripProbCount++
+                }
                 val c = town(p) ?: continue
-                val s = byTown.getOrPut(c.id) { Seen(c, p.ms, p.ms, 0) }
+                val s = byTown.getOrPut(c.id) { SeenTown(c, p.ms, p.ms, 0, 0, 0.0, 0) }
                 s.last = p.ms
-                s.spots++
+                s.spots += p.spots
+                s.visits += p.visits
+                if (p.visits > 0 && p.probability != null) {
+                    s.probSum += p.probability
+                    s.probCount++
+                }
             }
             val stops = byTown.values.filter { it.spots >= MIN_SPOTS }
-                // A long road trip can pass through dozens: keep the towns with the most photos.
+                // A long road trip can pass through dozens: keep the towns with the most points.
                 .sortedByDescending { it.spots }.take(MAX_STOPS)
                 .sortedBy { it.first }
-                .map { FoundStop(it.city, it.first, it.last, it.spots) }
-            // Long away is a stay, however few days of it have photos.
+                .map {
+                    FoundStop(
+                        it.city, it.first, it.last, it.spots,
+                        visits = it.visits,
+                        confidence = if (it.probCount > 0) it.probSum / it.probCount else null,
+                    )
+                }
+            // Long away is a stay, however few days of it have points.
             if (stops.isEmpty() || java.time.temporal.ChronoUnit.DAYS.between(run.days.first(), run.days.last()) >= MAX_DAYS) null
-            else FoundTrip(run.away.first().ms, run.away.last().ms, stops, run.away.size)
+            else FoundTrip(
+                run.away.first().ms, run.away.last().ms, stops, run.away.size,
+                visits = tripVisits,
+                confidence = if (tripProbCount > 0) tripProbSum / tripProbCount else null,
+            )
         }
     }
 
     /**
-     * Where the user seems to have lived each year: the town their photos show on the most
-     * days, when that is enough days to be more than a holiday.
+     * Where the user seems to have lived each year: the town their photos or Timeline show on the
+     * most days, when that is enough days to be more than a holiday.
      */
-    private fun guessHomes(points: List<SeenPoint>, zone: ZoneId, town: (SeenPoint) -> City?): Map<Int, Pair<Double, Double>> {
+    private fun guessHomes(points: List<TimedSpot>, zone: ZoneId, town: (TimedSpot) -> City?): Map<Int, Pair<Double, Double>> {
         val days = HashMap<Int, HashMap<String, HashSet<Long>>>()
         val cities = HashMap<String, City>()
         for (p in points) {
@@ -284,7 +349,7 @@ object AutoTrips {
                 arrived = work.arrived + (f.city.id to pd(a)),
                 left = work.left + (f.city.id to pd(b)),
             )
-            added += NewStop(f.city, at, pd(a), pd(b))
+            added += NewStop(f.city, at, pd(a), pd(b), visits = f.visits, confidence = f.confidence)
         }
         // The trip began on the first day anything puts the user there, the photos or a stop.
         val date = if (trip.date == null) {
@@ -379,29 +444,5 @@ class PhotoPoints {
         size++
     }
 
-    fun addAll(o: PhotoPoints) {
-        for (i in 0 until o.size) add(o.ms[i], o.lat[i].toDouble(), o.lon[i].toDouble())
-    }
-
-    fun toList(): List<SeenPoint> = List(size) { SeenPoint(ms[it], lat[it].toDouble(), lon[it].toDouble(), SeenFrom.Photo) }
-
-    fun write(file: java.io.File) {
-        val tmp = java.io.File(file.path + ".part")
-        java.io.DataOutputStream(tmp.outputStream().buffered()).use { out ->
-            out.writeInt(size)
-            for (i in 0 until size) { out.writeLong(ms[i]); out.writeFloat(lat[i]); out.writeFloat(lon[i]) }
-        }
-        if (!tmp.renameTo(file)) tmp.delete()
-    }
-
-    companion object {
-        /** What [write] saved; empty when the file is missing or damaged. */
-        fun read(file: java.io.File): PhotoPoints = runCatching {
-            java.io.DataInputStream(file.inputStream().buffered()).use { inp ->
-                val p = PhotoPoints()
-                repeat(inp.readInt()) { p.add(inp.readLong(), inp.readFloat().toDouble(), inp.readFloat().toDouble()) }
-                p
-            }
-        }.getOrDefault(PhotoPoints())
-    }
+    fun toList(): List<TimedSpot> = List(size) { TimedSpot(ms[it], lat[it].toDouble(), lon[it].toDouble()) }
 }

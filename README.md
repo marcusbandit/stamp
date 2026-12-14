@@ -4,9 +4,10 @@ An Android app for keeping track of the countries you have been to. Tap a countr
 mark it as visited, lived in, or want to go. The Passport tab counts the result against the 195 UN
 countries and breaks it down by continent.
 
-Stamp can also fill the map in for you. It reads the GPS position saved in each photo, works out
-which country it was taken in, and lists what it found so you can tick the ones to add. The scan
-runs on the phone. Nothing is uploaded, and there is no account.
+Stamp can also fill the map in for you. It reads the GPS position saved in each photo on your
+phone, or imports a Google Maps Timeline JSON file exported from Android Settings, and lists every
+country, town and trip it found so you can tick the ones to add. Everything runs on the phone.
+Nothing is uploaded, and there is no account.
 
 ## Layout
 
@@ -17,6 +18,7 @@ runs on the phone. Nothing is uploaded, and there is no account.
 | `data/Atlas.kt` | Parses the shapes, and finds the country a point falls in |
 | `data/VisitStore.kt` | The marks, saved as JSON in the app's private storage |
 | `scan/PhotoScanner.kt` | Reads EXIF positions from MediaStore and tallies them per country |
+| `scan/Timeline.kt` | Streams an Android Google Maps Timeline JSON export into visits and paths |
 | `ui/WorldMap.kt` | MapLibre map drawn from the bundled GeoJSON, with no tiles |
 | `data/CityOutlines.kt` | A tapped city's outline from OpenStreetMap when the bundled set lacks one |
 | `assets/glyphs/` | Noto Sans Medium glyphs for city names on the map (SIL Open Font License, `OFL.txt`) |
