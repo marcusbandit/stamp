@@ -29,8 +29,8 @@ android {
         applicationId = "com.marcusrosado.stamp"
         minSdk = 26
         targetSdk = 36
-        versionCode = 109
-        versionName = "1.5.4"
+        versionCode = 110
+        versionName = "1.5.5"
         buildConfigField("boolean", "SELF_UPDATE", "${!playBuild}")
         // Only the Play build sells Pro. A build from source has every feature (LICENSE.md).
         buildConfigField("boolean", "PRO_SOLD", "$playBuild")
@@ -93,7 +93,6 @@ dependencies {
     // Installs the baseline profiles, Compose's and Material's and src/main/baseline-prof.txt, on
     // a copy that did not come from Play, so its first launches run compiled code.
     implementation(libs.androidx.profileinstaller)
-    implementation(libs.commons.compress)
     implementation(libs.androidx.window)
     if (playBuild) implementation(libs.billing)
     testImplementation(libs.junit)

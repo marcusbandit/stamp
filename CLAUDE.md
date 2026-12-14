@@ -36,17 +36,13 @@ on it.
   note the coarse location about once an hour, at a random moment, for the heat map: opt-in,
   asked in the introduction and in Settings, Heat map, with Allow all the time since it runs
   while the app is closed. The points stay on the phone in `seen.tsv` and go in the backup.
-- **Google Photos comes in through Takeout only (owner's ask, 2026-11-16).** No Google API
-  returns photo locations, so Settings, Memories, Import from Google Photos walks the user
-  through a Google Takeout export and reads the zips they pick, on the phone: only the location
-  files inside, never the images. The places go to `seen.tsv` for the heat map and the countries
-  through the scan's review, and they stay when the photos or the zips are deleted. Stamp never
-  signs in to Google. A big export can come part by part (owner's ask, 2026-11-20): Stamp opens
-  zips handed to it, reads each part on top of the ones before (`takeout-parts.json`, outside the
-  backup), deletes it with Android's consent and sends the user to the next, with one review at the
-  end. An export can also be read on a computer instead (owner's
-  call, 2026-11-20): `docs/takeout/index.html`, served by GitHub Pages, reads the zips in the
-  browser with no network allowed and saves one small zip of sidecars that the same import reads.
+- **Google Maps Timeline comes in from Android's own export (owner's ask, 2026-12-14).**
+  Settings, Memories, Import from Google Maps Timeline walks the user through exporting their
+  Timeline JSON from Android Settings (Location, Location services, Timeline, Export Timeline data)
+  and streams the chosen file on the phone with no Google sign-in and no network. Every country,
+  town and trip goes through the scan's review with its dates, visit count and Google's confidence
+  (when the file gives one), and nothing is saved to marks, trips or `seen.tsv` until the user
+  confirms the review. Places and backups from earlier Takeout imports still load and restore.
 - **Memories may use the system photo picker.** Attaching photos and videos to a visit's stops
   offers suggestions from this phone (taken on those dates near that place) plus the system
   gallery picker, with a lasting read grant. Videos never autoplay inside the app.
@@ -68,7 +64,7 @@ on it.
   save a backup by itself, but only to a folder on the phone's own storage; a cloud folder is
   turned down, since it would upload the whole map every week with nobody pressing anything. A
   backup saved by hand may still go wherever the user chooses.
-- **Scans make trips (owner's ask, 2026-11-20).** The photo scan and the Takeout import group the
+- **Scans make trips (owner's ask, 2026-11-20).** The photo scan and the Timeline import group the
   places into trips: days away from home in a row, with the towns in order and their dates. The
   review offers them ticked, and a trip made this way asks for its best photos the first time it
   is opened, 4 picked for the user and 12 at most, from the photos on this phone.

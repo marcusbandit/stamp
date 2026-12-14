@@ -74,8 +74,8 @@ fun Onboarding(
     onLook: (String) -> Unit,
     /** Whether the user let Stamp use the rough location, so the switch in Settings follows it. */
     onHere: (Boolean) -> Unit,
-    /** Leaves the introduction for the Google Photos import's steps. */
-    onTakeout: () -> Unit = {},
+    /** Leaves the introduction for the Google Maps Timeline import's steps. */
+    onTimeline: () -> Unit = {},
     /** True in the Play build without Pro: the heat map page offers Pro before the location ask. */
     heatLocked: Boolean = false,
     /** Opens Play's purchase sheet for Pro. */
@@ -295,7 +295,7 @@ fun Onboarding(
                 }
                 6 -> {
                     Button(onClick = ask, Modifier.fillMaxWidth()) { Text("Scan this phone") }
-                    androidx.compose.material3.OutlinedButton(onClick = onTakeout, Modifier.fillMaxWidth()) { Text("Import from Google Photos") }
+                    androidx.compose.material3.OutlinedButton(onClick = onTimeline, Modifier.fillMaxWidth()) { Text("Import from Google Maps Timeline") }
                     TextButton(onClick = { page = 7 }, Modifier.fillMaxWidth()) { Text("Skip for now") }
                 }
                 else -> Button(onClick = { onDone(false) }, Modifier.fillMaxWidth()) { Text("Start") }

@@ -94,7 +94,7 @@ fun PickBest(trip: Trip, visit: Visit, places: Places?, onKeep: (List<Memory>) -
     }
     val all = found ?: return
     if (all.isEmpty()) {
-        // No photo of this trip on the phone, as for one read from a Google Photos export. With
+        // No photo of this trip on the phone, as for one imported from Google Maps Timeline. With
         // only some photos shared, the trip's may be among the rest: it asks again later.
         if (full) androidx.compose.runtime.LaunchedEffect(trip.id) { onNone() }
         return
