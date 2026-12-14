@@ -84,8 +84,9 @@ class TimelineTest {
             segments += visitJson(iso(d, 9), iso(d, 18), 10.0, 10.0, prob = 0.96)
         }
         // A 4-day trip to Bayland: 3 visits in Baytown (0.90, 0.95, 0.85) + 1 visit in Hillville (0.40).
+        // Use 7-decimal rounding-boundary coords to also test seen.tsv reload deduplication.
         val tripStart = base.plusDays(26)
-        segments += visitJson(iso(tripStart, 10), iso(tripStart, 15), 12.0, 14.0, prob = 0.90)
+        segments += visitJson(iso(tripStart, 10), iso(tripStart, 15), 12.0009901, 14.0009901, prob = 0.90)
         // A nested sub-visit (hierarchyLevel = 1) must be skipped so it does not double-count.
         segments += visitJson(iso(tripStart, 11), iso(tripStart, 12), 12.0, 14.0, prob = 0.50, hierarchy = 1)
         segments += visitJson(iso(tripStart.plusDays(1), 9), iso(tripStart.plusDays(1), 17), 12.01, 14.01, prob = 0.95)
@@ -264,6 +265,7 @@ class TimelineTest {
         assertEquals(4, trip.visits)
         assertEquals(0.775, trip.confidence!!, 1e-6)
         assertEquals(listOf("Baytown", "Hillville"), trip.stops.map { it.city.name })
+        assertEquals(listOf("BBB", "BBB"), trip.stops.map { it.land })
         assertEquals(3, trip.stops[0].visits)
         assertEquals(0.90, trip.stops[0].confidence!!, 1e-6)
         assertEquals(1, trip.stops[1].visits)
@@ -297,17 +299,35 @@ class TimelineTest {
         assertEquals(1, store.visits.value.getValue("BBB").trips.size)
         assertEquals(listOf("2", "3"), store.visits.value.getValue("BBB").trips.single().cities)
 
-        // Second import of the exact same file.
-        val visitsBefore = store.visits.value
-        val seenBefore = seen.points.value
-        val second = analyzeTimeline(ByteArrayInputStream(bytes), atlas, places, store.visits.value, split = true, zone = utc)
+        // Second import of the exact same file, reloading VisitStore and Seen from disk as after restart.
+        store.flush()
+        val reopenedStore = VisitStore(File(dir, "visits.json"))
+        val reopenedSeen = Seen(File(dir, "seen.tsv")).apply { load() }
+        val visitsBefore = reopenedStore.visits.value
+        val seenBefore = reopenedSeen.points.value
+        val second = analyzeTimeline(ByteArrayInputStream(bytes), atlas, places, reopenedStore.visits.value, split = true, zone = utc)
         assertTrue("Re-importing the same file must find no duplicate trips", second.trips.isEmpty())
         assertTrue("Re-importing the same file must find no duplicate trip updates", second.updates.isEmpty())
-        store.addFromPhotos(second.found.filter { it.country.id in kept }.associate { it.country.id to it.evidence }, emptySet())
-        val addedPoints2 = seen.add(second.seenPoints.mapNotNull { (id, pt) -> if (id in kept) pt else null })
+        reopenedStore.addFromPhotos(second.found.filter { it.country.id in kept }.associate { it.country.id to it.evidence }, emptySet())
+        val addedPoints2 = reopenedSeen.add(second.seenPoints.mapNotNull { (id, pt) -> if (id in kept) pt else null })
         assertEquals(0, addedPoints2)
-        assertEquals(visitsBefore, store.visits.value)
-        assertEquals(seenBefore, seen.points.value)
+        assertEquals(visitsBefore, reopenedStore.visits.value)
+        assertEquals(seenBefore, reopenedSeen.points.value)
+    }
+
+    @Test fun clockSkewedEndBeforeStartNeverInvertsEvidence() {
+        val json = """{"semanticSegments":[{
+            "startTime": "2024-05-02T12:00:00Z",
+            "endTime": "2024-05-01T08:00:00Z",
+            "visit": { "topCandidate": { "placeLocation": { "latLng": "12.0°, 14.0°" } } }
+        }]}"""
+        val entries = ArrayList<TimelineEntry>()
+        Timeline.read(ByteArrayInputStream(json.toByteArray())) { entries += it }
+        val e = entries.single()
+        assertEquals(e.startMs, e.endMs)
+        val analysis = analyzeTimeline(ByteArrayInputStream(json.toByteArray()), inventedAtlas(), inventedPlaces(), emptyMap(), split = true, zone = utc)
+        val ev = analysis.found.single().evidence
+        assertTrue(ev.lastMs >= ev.firstMs)
     }
 
     @Test fun dataFromEarlierTakeoutImportSurvivesUpdateAndBackupRestore() {

@@ -437,14 +437,18 @@ private fun Review(
     fun stopKey(trip: FoundTrip, stop: FoundStop) = "${trip.key}:${stop.city.id}"
     fun stopTicked(trip: FoundTrip, stop: FoundStop) = state.picks[stopKey(trip, stop)] ?: true
     fun keptStops(trip: FoundTrip) = if (!timeline) trip.stops else trip.stops.filter { stopTicked(trip, it) }
+    fun activeLands(trip: FoundTrip): List<String> {
+        val stops = keptStops(trip)
+        return stops.mapNotNull { it.land.ifEmpty { null } }.distinct().ifEmpty { trip.lands }
+    }
 
     // Found trips start ticked too, under their own key in the same picks. A trip goes only
-    // with its countries: one through a country the user unticked is unticked with it, since
-    // adding it would mark that country after all.
+    // with the countries of its kept stops: one through a country the user unticked is unticked
+    // with it, since adding it would mark that country after all.
     fun tripTicked(t: FoundTrip) =
         (state.picks[t.key] ?: true) &&
             keptStops(t).isNotEmpty() &&
-            t.lands.all { !tickable(it) || ticked(it) }
+            activeLands(t).all { !tickable(it) || ticked(it) }
     val tripCount = state.trips.count(::tripTicked)
     // Trips the user has that the scan fills in go in too, unless unticked here.
     fun updateTicked(u: TripUpdate) = (state.picks[u.key] ?: true) && u.lands.all { !tickable(it) || ticked(it) }
@@ -506,22 +510,34 @@ private fun Review(
                             if (tripTicked(t)) {
                                 onPick(mapOf(t.key to false))
                             } else {
-                                // Ticking a trip ticks its countries and restores its towns if all were unticked.
+                                // Ticking a trip ticks its active stops' countries and restores all towns if none were ticked.
                                 val restoreStops = if (activeStops.isEmpty()) t.stops.associate { stopKey(t, it) to true } else emptyMap()
-                                onPick(mapOf(t.key to true) + t.lands.associateWith { true } + restoreStops)
+                                val landsToTick = if (activeStops.isEmpty()) t.lands else activeLands(t)
+                                onPick(mapOf(t.key to true) + landsToTick.associateWith { true } + restoreStops)
                             }
                         },
                     )
                     if (expanded) {
                         Column(Modifier.padding(start = 48.dp, bottom = 4.dp)) {
                             t.stops.forEach { stop ->
-                                val sChecked = tripTicked(t) && stopTicked(t, stop)
+                                val parentTicked = tripTicked(t)
+                                val sChecked = parentTicked && stopTicked(t, stop)
                                 StopRow(stop, checked = sChecked) {
-                                    val next = !stopTicked(t, stop)
-                                    val changes = mutableMapOf(stopKey(t, stop) to next)
-                                    if (next) {
+                                    val next = !sChecked
+                                    val changes = mutableMapOf<String, Boolean>()
+                                    if (next && !parentTicked) {
+                                        // Re-enabling a stop on an unticked trip enables the trip with only this stop ticked.
                                         changes[t.key] = true
-                                        t.lands.forEach { changes[it] = true }
+                                        t.stops.forEach { s -> changes[stopKey(t, s)] = (s.city.id == stop.city.id) }
+                                        val stopLand = stop.land.ifEmpty { t.land }
+                                        if (stopLand.isNotEmpty()) changes[stopLand] = true
+                                    } else {
+                                        changes[stopKey(t, stop)] = next
+                                        if (next) {
+                                            changes[t.key] = true
+                                            val stopLand = stop.land.ifEmpty { t.land }
+                                            if (stopLand.isNotEmpty()) changes[stopLand] = true
+                                        }
                                     }
                                     onPick(changes)
                                 }
@@ -571,7 +587,16 @@ private fun Review(
                     .associate { it.country.id to it.evidence }
                 val keptTrips = state.trips.filter(::tripTicked).mapNotNull { t ->
                     val stops = keptStops(t)
-                    if (stops.isEmpty()) null else t.copy(stops = stops)
+                    if (stops.isEmpty()) null else {
+                        val lands = stops.mapNotNull { it.land.ifEmpty { null } }.distinct().ifEmpty { t.lands }
+                        t.copy(
+                            stops = stops,
+                            startMs = stops.minOf { it.firstMs },
+                            endMs = stops.maxOf { it.lastMs },
+                            land = lands.first(),
+                            lands = lands,
+                        )
+                    }
                 }
                 onAdd(keptFound, mark, keptTrips, state.updates.filter(::updateTicked), keptCountries)
             },

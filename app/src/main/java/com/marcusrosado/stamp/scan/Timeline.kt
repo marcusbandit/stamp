@@ -172,7 +172,7 @@ object Timeline {
         // Only top-level visits (hierarchyLevel 0): sub-visits sit inside a parent visit and would
         // double-count the same stay.
         if (visit != null && visit.hierarchyLevel == 0) {
-            val end = if (endMs > 0) endMs else startMs
+            val end = if (endMs > startMs) endMs else startMs
             onEntry(TimelineEntry(visit.lat, visit.lon, startMs, end, TimelineKind.Visit, visit.probability))
             vCount++
         }
@@ -185,7 +185,7 @@ object Timeline {
                 aCount++
             }
             if (endPt != null) {
-                val end = if (endMs > 0) endMs else startMs
+                val end = if (endMs > startMs) endMs else startMs
                 onEntry(TimelineEntry(endPt.first, endPt.second, end, end, TimelineKind.Activity, activity.probability))
                 aCount++
             }

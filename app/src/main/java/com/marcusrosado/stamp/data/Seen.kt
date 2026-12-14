@@ -54,7 +54,11 @@ class Seen(private val file: File) {
     // hourly samples keep their own.
     private fun key(p: SeenPoint): Key {
         val hourly = p.from == SeenFrom.Hourly
-        return Key(floor(p.lat * 1000).toInt(), floor(p.lon * 1000).toInt(), if (hourly) p.ms / HOUR else p.ms / DAY, hourly)
+        // Round to the same 4-decimal precision that line() writes to disk so reloading seen.tsv
+        // always produces the exact same grid cell for high-precision coordinates (e.g. Timeline).
+        val latCell = Math.floorDiv(Math.round(p.lat * 10_000.0), 10L).toInt()
+        val lonCell = Math.floorDiv(Math.round(p.lon * 10_000.0), 10L).toInt()
+        return Key(latCell, lonCell, if (hourly) p.ms / HOUR else p.ms / DAY, hourly)
     }
 
     /** Reads the file once; every other call does this first. Never on the main thread. */

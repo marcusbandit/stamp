@@ -18,6 +18,8 @@ data class FoundStop(
     val visits: Int = 0,
     /** Mean Google confidence (0..1) of Timeline visits at this town, or null when not given. */
     val confidence: Double? = null,
+    /** The land this town falls in, the way the review counts countries; empty until worked out. */
+    val land: String = "",
 )
 
 /**

@@ -169,8 +169,9 @@ fun analyzeTimeline(
         if (id != null) {
             val s = byCountry.getOrPut(id) { CountryStats() }
             if (e.startMs > 0) {
+                val end = maxOf(e.startMs, e.endMs)
                 s.firstMs = minOf(s.firstMs, e.startMs)
-                s.lastMs = maxOf(s.lastMs, if (e.endMs > 0) e.endMs else e.startMs)
+                s.lastMs = maxOf(s.lastMs, end)
             }
             if (e.kind == TimelineKind.Visit) {
                 s.visits++
@@ -252,13 +253,14 @@ internal fun matchTrips(
     val existing = visits.values.flatMap { it.trips }.distinctBy { it.id }
     fun land(lat: Double, lon: Double) = atlas.locate(lat, lon)?.id?.let { if (split) it else atlas.countryOf(it) }
     val found = AutoTrips.findSpots(spots, index, zone = zone, homeAt = homeAt, fallback = now).mapNotNull { t ->
-        val lands = t.stops.mapNotNull { land(it.city.lat, it.city.lon) }.distinct()
+        val stopsWithLand = t.stops.map { s -> s.copy(land = land(s.city.lat, s.city.lon).orEmpty()) }
+        val lands = stopsWithLand.mapNotNull { it.land.ifEmpty { null } }.distinct()
         when {
             lands.isEmpty() -> null
             // Every trip of a place the user lived in is a stay there, its towns homes: a
             // trip found inside it would turn into one.
             visits[lands.first()]?.state == TravelState.Lived -> null
-            else -> t.copy(land = lands.first(), lands = lands)
+            else -> t.copy(stops = stopsWithLand, land = lands.first(), lands = lands)
         }
     }
     val fresh = ArrayList<FoundTrip>()
