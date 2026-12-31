@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -21,6 +22,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
@@ -119,7 +121,10 @@ fun PassportScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             item {
-                Text("Passport", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(vertical = 8.dp))
+                Row(Modifier.heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Passport", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+                    PosterButton(visits)
+                }
             }
             item {
                 Box(Modifier.clip(RoundedCornerShape(16.dp)).clickable(onClickLabel = "Show the map", onClick = onShowMap)) {
@@ -197,6 +202,26 @@ fun PassportScreen(
                 onOpenCountry = onOpenCountry, onOpenTrip = onOpenTrip, onClose = { openYear = null },
             )
         }
+    }
+}
+
+/** Opens the poster site in the browser with the places been to; not there while there are none. */
+@Composable
+private fun PosterButton(visits: Map<String, Visit>) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val language = androidx.compose.ui.platform.LocalConfiguration.current.locales[0].language
+    val link = remember(visits, language) { com.marcusrosado.stamp.data.PosterLink.of(visits, language) } ?: return
+    TextButton(onClick = {
+        val open = android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(link))
+        try {
+            context.startActivity(open)
+        } catch (_: android.content.ActivityNotFoundException) {
+            android.widget.Toast.makeText(context, "No browser on this phone", android.widget.Toast.LENGTH_SHORT).show()
+        }
+    }) {
+        Icon(Icons.Filled.Image, contentDescription = null, modifier = Modifier.size(18.dp))
+        Spacer(Modifier.width(8.dp))
+        Text("Make a poster")
     }
 }
 

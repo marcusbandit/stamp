@@ -54,6 +54,9 @@ on it.
   city's name, country code and centre only: kept on the phone outside the backup for a city the
   user logged, in memory for the session otherwise, and switched off in Settings, Map. Nothing
   about the user goes with any request.
+- **The poster link (owner's ask, 2026-12-31).** Passport, Make a poster opens the poster site
+  in the browser with the visited and lived shape ids after the `#`, where a browser keeps them
+  from the server. Nothing may ever go before the `#`. The address lives in `data/PosterLink.kt`.
 - **The GitHub copy updates itself (owner's ask, 2026-11-15).** On launch it asks the GitHub API
   for the latest release, prompts once per new version, and on Update downloads `stamp.apk` into
   Android's installer (`data/Updates.kt`). A switch in Settings, About Stamp turns the check off.

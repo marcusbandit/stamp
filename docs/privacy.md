@@ -4,7 +4,7 @@ title: Stamp privacy policy
 
 # Stamp privacy policy
 
-Last updated 14 December 2026, for importing Google Maps Timeline on the phone and removing Google Takeout import.
+Last updated 31 December 2026, for the poster link.
 
 Stamp keeps everything you enter on your phone. It has no account, no ads and no analytics, and
 it never sends your marks, trips, places or photos anywhere.
@@ -32,6 +32,13 @@ If you turn on the hourly look for the heat map, Stamp asks the phone's own loca
 for its rough position about once an hour, at a random moment, also while Stamp is closed. The
 position is saved on the phone and never sent anywhere. You can turn it off and clear every saved
 place in Settings, Heat map.
+
+## The poster link
+
+When you tap Make a poster, Stamp opens stamp.marcusrosado.com in your browser with the places you
+have been to or lived in written in the link, after a # sign. A browser never sends that part to
+a website's server: the page reads it on your phone. It does stay in the browser's own history,
+like any link. Nothing is opened until you tap.
 
 ## What Stamp stores
 
