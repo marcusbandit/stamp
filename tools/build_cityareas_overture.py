@@ -17,9 +17,15 @@ Then, with the venv build_cityareas.py uses plus duckdb:
 
 A city is matched in this order: its Wikidata item (Overture's division.wikidata), its OSM
 relation from Wikidata (P402, against the area's OSM source record), then the smallest
-locality-level area that contains the city's point and shares its country. Areas the size of a
-region are left out and the city stays a dot. Tokyo keeps the 23 wards plus Tama outline from
+locality-level area that contains the city's point and shares its country. An area that lies
+away from the city's point or is the size of a region is passed over for the next in that order,
+and a city with none left stays a dot. Tokyo keeps the 23 wards plus Tama outline from
 --keep, since Overture has Tokyo only as a point.
+
+To drop the outlines away from their city from a file already built, with no download:
+
+  venv/bin/python -I tools/build_cityareas_overture.py --prune app/src/main/assets/cityareas.bin \\
+      --cities app/src/main/assets/cities.tsv
 
 Data: Overture Maps Foundation, from OpenStreetMap contributors, ODbL.
 """
@@ -36,8 +42,50 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 # city above this is one of its districts, not the city.
 DENSEST = 25000
 
+# How far outside its outline a city's point may lie, in km: points sit on a town hall or a
+# station, now and then just over the line.
+NEAR_KM = 2.0
+
+
+def km_away(polys, lon, lat):
+    """How far the point lies outside the outline, in km; 0 inside it."""
+    from shapely import make_valid
+    from shapely.geometry import MultiPolygon, Point
+    from shapely.ops import nearest_points
+    at = nearest_points(make_valid(MultiPolygon(polys)), Point(lon, lat))[0]
+    return math.hypot((at.x - lon) * 111.32 * math.cos(math.radians(lat)), (at.y - lat) * 111.32)
+
+
+def prune(bin_path, cities_path):
+    """Cuts every outline that lies away from its city out of the file, the rest byte for byte."""
+    points = {}
+    with open(cities_path, encoding="utf-8") as f:
+        for line in f:
+            p = line.rstrip("\n").split("\t")
+            points[int(p[0])] = (p[1], p[3], float(p[6]), float(p[5]))
+    data = open(bin_path, "rb").read()
+    out, dropped = [data[:4]], 0
+    for gid, polys, start, end in read_cities(data):
+        if gid in points:
+            name, cc, lon, lat = points[gid]
+            km = km_away(polys, lon, lat)
+            if km > NEAR_KM:
+                print(f"dropped {name}, {cc}: {km:.1f} km away")
+                dropped += 1
+                continue
+        out.append(data[start:end])
+    with open(bin_path, "wb") as f:
+        f.write(b"".join(out))
+    print(f"{dropped} dropped, {len(out) - 1} kept")
+
 
 def main():
+    if "--prune" in sys.argv:
+        ap = argparse.ArgumentParser()
+        ap.add_argument("--prune", required=True, help="the cityareas.bin to clean, in place")
+        ap.add_argument("--cities", required=True, help="cities.tsv from build_places.py")
+        a = ap.parse_args()
+        return prune(a.prune, a.cities)
     ap = argparse.ArgumentParser()
     ap.add_argument("--overture", required=True, help="folder holding division/ and division_area/")
     ap.add_argument("--cities", required=True, help="cities100k.tsv from build_cityareas.py")
@@ -133,8 +181,15 @@ def main():
 
     from shapely.geometry import Point
     hit = {}
+
+    def fits(c, shape):
+        """An area that is the city's: around its point, and no bigger than a city."""
+        parts = [p for p in getattr(shape, "geoms", [shape]) if isinstance(p, Polygon)]
+        return bool(parts) and sum(B.deg_area_km2(p, c["lat"]) for p in parts) <= a.max_km2 \
+            and km_away(parts, c["lon"], c["lat"]) <= NEAR_KM
+
     for g, (how, did) in pick.items():
-        if did in shapes:
+        if did in shapes and fits(cities[g], shapes[did]):
             hit[g] = (how, shapes[did])
     for g, ds in boxed.items():
         if g in hit:
@@ -147,7 +202,7 @@ def main():
         floor = c["pop"] / DENSEST
         inside = [
             (d, shapes[d]) for d in ds
-            if d in shapes and shapes[d].contains(pt)
+            if d in shapes and shapes[d].contains(pt) and fits(c, shapes[d])
             and sum(B.deg_area_km2(p, c["lat"]) for p in getattr(shapes[d], "geoms", [shapes[d]])) >= floor
         ]
         if not inside:
@@ -204,8 +259,12 @@ def main():
 
 def read_bin(path):
     """The polygons of an existing cityareas.bin, by GeoNames id, as shapely polygons."""
+    return {gid: polys for gid, polys, _, _ in read_cities(open(path, "rb").read())}
+
+
+def read_cities(data):
+    """Each city in the bytes of a cityareas.bin: its id, polygons, and where it starts and ends."""
     from shapely.geometry import Polygon
-    data = open(path, "rb").read()
     at = 4
 
     def varint():
@@ -222,8 +281,8 @@ def read_bin(path):
     def zz(n):
         return (n >> 1) ^ -(n & 1)
 
-    out = {}
     while at < len(data):
+        start = at
         gid = varint()
         polys = []
         for _ in range(varint()):
@@ -238,8 +297,7 @@ def read_bin(path):
                 rings.append(pts)
             if rings and len(rings[0]) >= 3:
                 polys.append(Polygon(rings[0], [r for r in rings[1:] if len(r) >= 3]))
-        out[gid] = polys
-    return out
+        yield gid, polys, start, at
 
 
 if __name__ == "__main__":
