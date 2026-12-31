@@ -16,6 +16,7 @@ import com.marcusrosado.stamp.data.Homes
 import com.marcusrosado.stamp.data.PartialDate
 import com.marcusrosado.stamp.data.PhotoEvidence
 import com.marcusrosado.stamp.data.PhotoPoints
+import com.marcusrosado.stamp.data.PhotoTime
 import com.marcusrosado.stamp.data.Places
 import com.marcusrosado.stamp.data.SeenFrom
 import com.marcusrosado.stamp.data.SeenPoint
@@ -534,7 +535,7 @@ class PhotoScanner(
                     async(pool) {
                         val exif = readExif(p.uri)
                         val ll = exif?.latLong ?: return@async null
-                        Triple(ll[0], ll[1], exif.takenMs ?: p.takenMs)
+                        Triple(ll[0], ll[1], PhotoTime.of(exif.clock, p.galleryMs))
                     }
                 }.awaitAll()
             }
@@ -548,29 +549,28 @@ class PhotoScanner(
         context.contentResolver.openFileDescriptor(uri, "r")?.use { it.statSize } ?: -1L
     }.getOrDefault(-1L)
 
-    private class Photo(val uri: Uri, val takenMs: Long)
+    /** [galleryMs] is when the gallery says it was taken, 0 when it does not know. */
+    private class Photo(val uri: Uri, val galleryMs: Long)
 
     private fun listPhotos(): List<Photo> {
         val collection = MediaStore.Images.Media.EXTERNAL_CONTENT_URI
         val projection = arrayOf(
             MediaStore.Images.Media._ID,
             MediaStore.Images.Media.DATE_TAKEN,
-            MediaStore.Images.Media.DATE_ADDED,
         )
         val out = ArrayList<Photo>()
         context.contentResolver.query(collection, projection, null, null, null)?.use { c ->
             val idCol = c.getColumnIndexOrThrow(MediaStore.Images.Media._ID)
             val takenCol = c.getColumnIndexOrThrow(MediaStore.Images.Media.DATE_TAKEN)
-            val addedCol = c.getColumnIndexOrThrow(MediaStore.Images.Media.DATE_ADDED)
             while (c.moveToNext()) {
-                val taken = c.getLong(takenCol).takeIf { it > 0 } ?: (c.getLong(addedCol) * 1000)
-                out += Photo(ContentUris.withAppendedId(collection, c.getLong(idCol)), taken)
+                out += Photo(ContentUris.withAppendedId(collection, c.getLong(idCol)), c.getLong(takenCol))
             }
         }
         return out
     }
 
-    private class Exif(val latLong: DoubleArray?, val takenMs: Long?)
+    /** [clock] is the time on the camera's own clock, as EXIF writes it. */
+    private class Exif(val latLong: DoubleArray?, val clock: String?)
 
     /** Position and capture time from EXIF. Null when the file cannot be read. */
     private fun readExif(uri: Uri): Exif? {
@@ -585,7 +585,7 @@ class PhotoScanner(
             val e = ExifInterface(it)
             Exif(
                 latLong = e.latLong?.takeUnless { ll -> ll[0] == 0.0 && ll[1] == 0.0 },
-                takenMs = e.dateTimeOriginal ?: e.dateTime,
+                clock = e.getAttribute(ExifInterface.TAG_DATETIME_ORIGINAL) ?: e.getAttribute(ExifInterface.TAG_DATETIME),
             )
         }
     }.getOrNull()
