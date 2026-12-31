@@ -144,29 +144,25 @@ fun CountryDetail(
     onOpenPart: (String) -> Unit = {},
     /** Whether a trip's stop, or the trip itself with null, is in this country: its memories show here. */
     inCountry: InPlace = { _, _ -> true },
+    /** What the card has open, kept by the app so a fold or a turn of the phone never closes it. */
+    card: CardState = remember(country.id) { CardState() },
 ) {
     val undoable = LocalUndo.current != null
-    // A change of mark that would throw something away, waiting for the user to say yes.
-    var asking by remember(country.id) { mutableStateOf<Pair<TravelState?, Loss>?>(null) }
-    // The visit a city is being picked for, and where on it the stop goes: null is last.
-    var pickingFor by remember(country.id) { mutableStateOf<String?>(null) }
-    var pickingAt by remember(country.id) { mutableStateOf<Int?>(null) }
-    // The city open in its dialog, and the visit it was opened from, if any.
-    var openCity by remember(country.id) { mutableStateOf<Pair<String, String?>?>(null) }
-    var pickingRegion by remember(country.id) { mutableStateOf(false) }
-    var openRegion by remember(country.id) { mutableStateOf<String?>(null) }
+    var asking by card::asking
+    var pickingFor by card::pickingFor
+    var pickingAt by card::pickingAt
+    var openCity by card::openCity
+    var pickingRegion by card::pickingRegion
+    var openRegion by card::openRegion
     val regionsVisited = remember(visit, places) { if (visit != null && places != null) places.regionsVisited(visit) else emptyMap() }
     // "…" only while the city list loads; after that a name that cannot be found says so.
     val cityName: (String) -> String = { placeOf(it, visit, places)?.name ?: if (places == null) "…" else "Unknown place" }
-    // A pin being placed: the visit it goes on and the name typed in the search.
-    var pinning by remember(country.id) { mutableStateOf<Pair<String, String>?>(null) }
-    // The stop a day place is being picked for, with its trip; and a day place being pinned.
-    var dayFor by remember(country.id) { mutableStateOf<Pair<String, String>?>(null) }
-    var dayPinning by remember(country.id) { mutableStateOf<Triple<String, String, String>?>(null) }
-    // The visit open as a timeline.
-    var timelineFor by remember(country.id) { mutableStateOf<String?>(null) }
-    // A copy just made, opened once it shows on the card: the store has it before this frame does.
-    var copyFor by remember(country.id) { mutableStateOf<String?>(null) }
+    var pinning by card::pinning
+    var dayFor by card::dayFor
+    var dayPinning by card::dayPinning
+    var timelineFor by card::timelineFor
+    // Opened once the copy shows on the card: the store has it before this frame does.
+    var copyFor by card::copyFor
     LaunchedEffect(copyFor, visit) {
         val id = copyFor ?: return@LaunchedEffect
         if (visit?.trips?.any { it.id == id } == true) { timelineFor = id; copyFor = null }
@@ -347,6 +343,7 @@ fun CountryDetail(
             ),
             onDismiss = { timelineFor = null; onTripClosed() },
             map = tripMap,
+            open = card.timeline,
         )
     }
     pickingFor?.let { tripId ->

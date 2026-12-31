@@ -187,6 +187,8 @@ class AppState(
     val onLocate: () -> Unit = {},
     /** Flies the map in close on a home. */
     val onShowHome: (Double, Double) -> Unit = { _, _ -> },
+    /** What the open card has open over it, whichever layout draws it. */
+    val cards: CardStates,
     val app: com.marcusrosado.stamp.StampApp,
 ) {
     /** Where the map should fly next, if anywhere. */
@@ -337,6 +339,8 @@ private fun App(
     val locating = androidx.compose.runtime.rememberCoroutineScope()
     val undo = remember(app) { Undo(app.visits, locating) }
     val camera = remember { CameraSpot() }
+    val cards = remember { CardStates() }
+    LaunchedEffect(selectedId) { if (selectedId == null) cards.clear() }
     val visits by app.visits.visits.collectAsStateWithLifecycle()
     val home by app.visits.home.collectAsStateWithLifecycle()
     val split by app.split.on.collectAsStateWithLifecycle()
@@ -738,6 +742,7 @@ private fun App(
                 jumpToMap()
                 focus = Focus(lat, lon, HOME_ZOOM)
             },
+            cards = cards,
             app = app,
         )
         // The packs of every country a step by rail or road starts or ends in, the way there
