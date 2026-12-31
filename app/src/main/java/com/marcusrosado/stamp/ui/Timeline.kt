@@ -93,6 +93,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -1357,9 +1358,8 @@ private fun AddMemorySheet(
         }
     }
     // Writing a moment is a step of its own: back returns to the choices, not out of the sheet.
-    val dismiss = { if (writing) writing = false else onDismiss() }
     if (big) {
-        SeamDialog(onDismissRequest = dismiss) {
+        SeamDialog(onDismissRequest = { if (writing) writing = false else onDismiss() }) {
             Surface(
                 Modifier.widthIn(max = 560.dp).fillMaxWidth(),
                 shape = RoundedCornerShape(28.dp),
@@ -1369,7 +1369,20 @@ private fun AddMemorySheet(
             }
         }
     } else {
-        ModalBottomSheet(onDismissRequest = dismiss) { body() }
+        // The sheet has slid away by the time it asks to be dismissed, so a step back must never
+        // reach it: it would stay open unseen and swallow the next tap. Back is taken here first,
+        // and the sheet does not slide away from words not kept yet.
+        val keepsWords by rememberUpdatedState(writing && text.isNotBlank())
+        ModalBottomSheet(
+            onDismissRequest = onDismiss,
+            sheetState = androidx.compose.material3.rememberModalBottomSheetState(
+                confirmValueChange = { it != androidx.compose.material3.SheetValue.Hidden || !keepsWords },
+            ),
+            properties = androidx.compose.material3.ModalBottomSheetProperties(shouldDismissOnBackPress = !writing),
+        ) {
+            androidx.activity.compose.BackHandler(enabled = writing) { writing = false }
+            body()
+        }
     }
 }
 
