@@ -726,7 +726,7 @@ fun stopsAt(place: String): InPlace = { _, stop -> stop?.let(::placeIdOf) == pla
 fun memoriesAt(visit: Visit, place: String?, inPlace: InPlace): List<ShownMemory> {
     val own = visit.memories.filter { place == null || it.place == place }.map { ShownMemory(it, null) }
     val fromTrips = visit.trips.flatMap { t -> t.memories.filter { m -> inPlace(t, m.place) }.map { ShownMemory(it, t.id) } }
-    return (own + fromTrips).distinctBy { it.memory.media ?: ("text:" + it.memory.id) }
+    return (own + fromTrips).distinctBy { it.memory.media?.let(com.marcusrosado.stamp.data.MediaKey::of) ?: ("text:" + it.memory.id) }
         .sortedBy { if (it.memory.takenMs > 0) it.memory.takenMs else Long.MAX_VALUE }
 }
 

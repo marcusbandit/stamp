@@ -704,9 +704,14 @@ class VisitStore(private val file: File) {
         else t.copy(cities = cities)
     }
 
+    /** The [add]ed memories without the photos and videos [there] holds already, or twice over. */
+    private fun notYetIn(there: List<Memory>, add: List<Memory>): List<Memory> {
+        val known = there.mapNotNullTo(HashSet()) { m -> m.media?.let(MediaKey::of) }
+        return add.filter { m -> m.media == null || known.add(MediaKey.of(m.media)) }
+    }
+
     fun addMemories(tripId: String, add: List<Memory>) = changeTrip(tripId) { t ->
-        val known = t.memories.mapNotNull { it.media }.toSet()
-        val fresh = add.filter { it.media == null || it.media !in known }.map { if (it.id.isEmpty()) it.copy(id = newTripId()) else it }
+        val fresh = notYetIn(t.memories, add).map { if (it.id.isEmpty()) it.copy(id = newTripId()) else it }
         t.copy(memories = (t.memories + fresh).sortedBy { if (it.takenMs > 0) it.takenMs else Long.MAX_VALUE })
     }
 
@@ -738,8 +743,7 @@ class VisitStore(private val file: File) {
      * outside any trip. A photo already kept there is not added twice.
      */
     fun addPlaceMemories(id: String, place: String?, add: List<Memory>) = edit(id) { v ->
-        val known = v.memories.filter { it.place == place }.mapNotNull { it.media }.toSet()
-        val fresh = add.filter { it.media == null || it.media !in known }
+        val fresh = notYetIn(v.memories.filter { it.place == place }, add)
             .map { it.copy(id = it.id.ifEmpty { newTripId() }, place = place) }
         v.copy(memories = (v.memories + fresh).sortedBy { if (it.takenMs > 0) it.takenMs else Long.MAX_VALUE })
     }

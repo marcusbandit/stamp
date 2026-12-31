@@ -117,6 +117,7 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.ContextCompat
 import com.marcusrosado.stamp.data.placeIdOf
 import com.marcusrosado.stamp.data.Country
+import com.marcusrosado.stamp.data.MediaKey
 import com.marcusrosado.stamp.data.Memory
 import com.marcusrosado.stamp.data.Note
 import com.marcusrosado.stamp.data.PartialDate
@@ -631,7 +632,7 @@ fun VisitTimeline(
                 where = stop?.let { placeOf(it, visit, places)?.name } ?: country.name,
                 window = window(from.first ?: trip.date, to.first ?: trip.until ?: from.first ?: trip.date),
                 near = stop?.let { placeOf(it, visit, places) }?.let { it.lat to it.lon },
-                already = trip.memories.mapNotNull { it.media }.toSet(),
+                already = trip.memories.mapNotNull { m -> m.media?.let(MediaKey::of) }.toSet(),
                 onAdd = { list -> actions.onAddMemories(list.map { it.copy(place = stop) }) },
                 onDismiss = { adding = null },
             )
@@ -1021,7 +1022,7 @@ fun PlaceMemories(
             where = where,
             window = win,
             near = near,
-            already = memories.mapNotNull { it.memory.media }.toSet(),
+            already = memories.mapNotNull { m -> m.memory.media?.let(MediaKey::of) }.toSet(),
             onAdd = onAdd,
             onDismiss = { adding = false },
         )
@@ -1241,6 +1242,7 @@ private fun AddMemorySheet(
     where: String,
     window: Pair<Long, Long>?,
     near: Pair<Double, Double>?,
+    /** The photos and videos there already, by [MediaKey]. */
     already: Set<String>,
     onAdd: (List<Memory>) -> Unit,
     onDismiss: () -> Unit,
@@ -1275,7 +1277,7 @@ private fun AddMemorySheet(
     }
     val suggestions by produceState<List<Suggestion>?>(null, allowed, window) {
         value = if (allowed && window != null) {
-            Memories.suggest(context, window.first, window.second, near).filter { it.uri.toString() !in already }
+            Memories.suggest(context, window.first, window.second, near).filter { MediaKey.of(it.uri.toString()) !in already }
         } else emptyList()
     }
     // A sheet from the bottom on a phone; on the big screen, flat or bent, a dialog kept off the
