@@ -1175,7 +1175,7 @@ private fun AddressDialog(
         if (typedPoint != null || places == null) return@remember emptyList()
         val words = listOf(guess) + address.split(',').map { it.replace(Regex("[0-9]"), "").trim() }.reversed()
         words.filter { it.length >= 3 }.firstNotNullOfOrNull { w ->
-            places.search(alpha2, w).filter { Places.fold(it.name) == Places.fold(w) || it.ascii.equals(w, ignoreCase = true) }.takeIf { it.isNotEmpty() }
+            places.search(alpha2, w).filter { it.isNamed(Places.fold(w)) }.takeIf { it.isNotEmpty() }
         }.orEmpty()
     }
     // The town nearest the latest address, for a street typed on its own.

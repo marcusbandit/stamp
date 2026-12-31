@@ -54,7 +54,11 @@ class StampApp : Application(), androidx.work.Configuration.Provider {
         scope.async(Dispatchers.IO) {
             atlas.await()
             assets.open(CITIES_ASSET).bufferedReader().use { cities ->
-                assets.open(REGIONS_ASSET).bufferedReader().use { regions -> Places.read(cities, regions) }
+                assets.open(REGIONS_ASSET).bufferedReader().use { regions ->
+                    // A damaged list of other names costs those names, never the cities.
+                    val names = runCatching { assets.open(CITY_NAMES_ASSET).bufferedReader() }.getOrNull()
+                    names.use { Places.read(cities, regions, it) }
+                }
             }
         }
     }
@@ -492,6 +496,7 @@ class StampApp : Application(), androidx.work.Configuration.Provider {
         const val COUNTRIES_ASSET = "countries.geojson"
         const val FINE_COUNTRIES_ASSET = "countries_10m.geojson"
         const val CITIES_ASSET = "cities.tsv"
+        const val CITY_NAMES_ASSET = "citynames.tsv"
         const val CITY_AREAS_ASSET = "cityareas.bin"
         const val REGIONS_ASSET = "regions.tsv"
         const val AIRPORTS_ASSET = "airports.tsv"
