@@ -193,11 +193,13 @@ fun VisitTimeline(
     landName: (String) -> String = { it },
     /** Draws a map centred on a point; with it, the timeline can show the map beside it. */
     map: (@Composable (Modifier, Pair<Double, Double>?) -> Unit)? = null,
+    /** What is open over the timeline, and its scroll. */
+    open: TimelineState = remember { TimelineState() },
 ) {
     // On a phone the map leads, over the top two fifths; on the big screen it opens on request.
     val phone = androidx.compose.ui.platform.LocalConfiguration.current.smallestScreenWidthDp < 600
     var showMap by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(phone) }
-    val list = androidx.compose.foundation.lazy.rememberLazyListState()
+    val list = open.list
     // The stop the reader has reached: the last node above a line a third of the way down, or
     // the end once the list is scrolled as far as it goes with the end in view.
     val reached by remember(trip) {
@@ -255,15 +257,12 @@ fun VisitTimeline(
     if (trip.pickPhotos && !lived) {
         PickBest(trip, visit, places, onKeep = { actions.onAddMemories(it); actions.onPhotosPicked() }, onNone = actions.onPhotosPicked)
     }
-    var editingDates by remember { mutableStateOf(false) }
-    var naming by remember { mutableStateOf(false) }
-    var stopDates by remember { mutableStateOf<String?>(null) }
-    // The leg being told, as the stops it runs between.
-    var leg by remember { mutableStateOf<Pair<String, String>?>(null) }
-    // Where the trip set out from or went back to, being picked: true for the start.
-    var pickingEnd by remember { mutableStateOf<Boolean?>(null) }
-    // The stops being put in order.
-    var ordering by remember { mutableStateOf(false) }
+    var editingDates by open::editingDates
+    var naming by open::naming
+    var stopDates by open::stopDates
+    var leg by open::leg
+    var pickingEnd by open::pickingEnd
+    var ordering by open::ordering
     val haptics = LocalHapticFeedback.current
     val journey = LocalJourney.current
     // A visit is a journey from somewhere and back; a stay is where the user lived.
@@ -290,18 +289,16 @@ fun VisitTimeline(
             insertLabel = "Add a stop before ${nameOf(to)}",
         )
     }
-    // The stop a memory is being added to; "" is the visit as a whole.
-    var adding by remember { mutableStateOf<String?>(null) }
-    // The memory open full size, by id, and the one whose new stop is being picked.
-    var viewing by remember { mutableStateOf<String?>(null) }
-    var moving by remember { mutableStateOf<String?>(null) }
+    var adding by open::adding
+    var viewing by open::viewing
+    var moving by open::moving
     val hero = trip.coverPhoto
     val loose = trip.memories.filter { it.place == null || it.place !in trip.cities }
     // Every memory in the order the timeline shows them, so a swipe in the viewer goes to the
     // one beside it on screen: the trip's own first, then each stop's.
     val inOrder = loose + stops.flatMap { s -> trip.memories.filter { it.place == s } }
     val undoable = LocalUndo.current != null
-    var removing by remember { mutableStateOf<Memory?>(null) }
+    var removing by open::removing
     val memoryMenu = MemoryMenu(
         cover = hero?.id,
         canMove = { m -> moveTargets(m, stops).isNotEmpty() },
@@ -634,6 +631,7 @@ fun VisitTimeline(
                 already = trip.memories.mapNotNull { it.media }.toSet(),
                 onAdd = { list -> actions.onAddMemories(list.map { it.copy(place = stop) }) },
                 onDismiss = { adding = null },
+                draft = open.draft,
             )
         }
         viewing?.let { id ->
@@ -1244,11 +1242,12 @@ private fun AddMemorySheet(
     already: Set<String>,
     onAdd: (List<Memory>) -> Unit,
     onDismiss: () -> Unit,
+    draft: MemoryDraft = remember { MemoryDraft() },
 ) {
     val context = LocalContext.current
-    var writing by rememberSaveable { mutableStateOf(false) }
-    var text by rememberSaveable { mutableStateOf("") }
-    val chosen = remember { mutableStateListOf<Suggestion>() }
+    var writing by draft::writing
+    var text by draft::text
+    val chosen = draft.chosen
     // The scan's photo access, which also asks for media location (without it Android strips
     // GPS and far-off photos pass as nearby), plus videos. Any photo access is enough to start:
     // limited access on Android 14 or the scan's grant from onboarding both count.

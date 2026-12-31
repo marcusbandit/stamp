@@ -455,6 +455,7 @@ private fun Card(state: AppState, shown: com.marcusrosado.stamp.data.Country, mo
         onOpenPart = { state.onSelect(it) },
         countryLabel = state.countryLabel,
         landName = { state.atlas.byId[it]?.name ?: it },
+        card = state.cards.of(shown.id),
         openTrip = state.pendingTrip,
         onTripOpened = state.onTripOpened,
         onTripClosed = state.onTripClosed,
