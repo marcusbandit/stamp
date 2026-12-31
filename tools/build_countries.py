@@ -24,8 +24,9 @@ properties, with only the outlines taken from the 10m data. Pass the 50m output 
       ne_10m_admin_0_countries.geojson app/src/main/assets/countries_10m.geojson
 Each island or piece of land in a 10m country joins the 50m land mass of that country it
 overlaps most, or else the nearest one. A 10m area with no country of its own in the 50m
-file (the bases on Cyprus, the Patagonian ice field) joins the 50m feature it overlaps most,
-and is dropped if it overlaps none, as the 50m map leaves it out too. The result is simplified as one coverage, so a border
+file (the bases on Cyprus, the Patagonian ice field), or one listed apart from the country whose
+code it carries that does not touch it (Clipperton, Christmas Island), joins the 50m feature it
+overlaps most, and is dropped if it overlaps none, as the 50m map leaves it out too. The result is simplified as one coverage, so a border
 two countries share stays one line with no gaps along it.
 """
 from shapely.geometry import Point, mapping, shape
@@ -128,7 +129,7 @@ def main(src, subunits_src, dst):
     parts = 0
     for f in data["features"]:
         p = f["properties"]
-        cid = p["ISO_A3_EH"] if p["ISO_A3_EH"] not in ("-99", None) else p["ADM0_A3"]
+        cid = country_id(p)
         if cid in seen:
             continue
         seen.add(cid)
@@ -187,6 +188,22 @@ def best_match(geom, candidates):
     return max(hits)[1] if hits else None
 
 
+def country_id(p):
+    """The code a Natural Earth country goes by: its ISO code, or its own where it has none."""
+    return p["ISO_A3_EH"] if p["ISO_A3_EH"] not in ("-99", None) else p["ADM0_A3"]
+
+
+def countries_themselves(props_and_area):
+    """The ADM0_A3 of the country each code stands for: the largest area that carries the code.
+    A territory listed apart shares it, such as Clipperton with France."""
+    best = {}
+    for p, area in props_and_area:
+        cid = country_id(p)
+        if cid not in best or area > best[cid][0]:
+            best[cid] = (area, p["ADM0_A3"])
+    return {cid: a3 for cid, (_, a3) in best.items()}
+
+
 def main_like(ref_path, src, dst):
     ref = json.load(open(ref_path))["features"]
     ref_geom = {f["id"]: shape(f["geometry"]).buffer(0) for f in ref}
@@ -195,15 +212,18 @@ def main_like(ref_path, src, dst):
         ids_of.setdefault(f["properties"]["country"], []).append(f["id"])
     pieces = {fid: [] for fid in ref_geom}
     dropped = []
-    for f in json.load(open(src))["features"]:
-        p = f["properties"]
-        cid = p["ISO_A3_EH"] if p["ISO_A3_EH"] not in ("-99", None) else p["ADM0_A3"]
-        geom = shape(f["geometry"]).buffer(0)
+    fine = [(f["properties"], shape(f["geometry"]).buffer(0)) for f in json.load(open(src))["features"]]
+    itself = countries_themselves((p, g.area) for p, g in fine)
+    for p, geom in fine:
+        cid = country_id(p)
         ids = ids_of.get(cid)
+        if ids and p["ADM0_A3"] != itself[cid]:
+            # Listed apart: only the country's own where it touches it, never just the nearest.
+            ids = [i for i in ids if km_apart(geom, ref_geom[i]) < 1] or None
         if ids is None:
             into = best_match(geom, ref_geom.items())
             if into is None:
-                dropped.append(cid)
+                dropped.append(p["ADM0_A3"])
             else:
                 pieces[into].append(geom)
             continue

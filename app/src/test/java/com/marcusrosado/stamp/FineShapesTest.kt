@@ -4,10 +4,13 @@ import com.marcusrosado.stamp.data.Atlas
 import com.marcusrosado.stamp.data.FineShapes
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.BeforeClass
 import org.junit.Test
 import java.io.File
+import kotlin.math.abs
 
 class FineShapesTest {
     companion object {
@@ -32,6 +35,25 @@ class FineShapesTest {
             assertEquals(id, f.getString("id"))
             assertEquals(atlas.countryOf(id), f.getJSONObject("properties").getString("country"))
         }
+    }
+
+    // The coarse map leaves these islands out, so the fine one may not hand them to whichever
+    // land of the same code lies nearest: a tap on Clipperton opened Guadeloupe.
+    @Test fun noFarIslandGoesToTheNearestLand() {
+        fun onLand(id: String, lat: Double, lon: Double): Boolean {
+            val g = JSONObject(fine.feature(id)!!).getJSONObject("geometry")
+            val c = g.getJSONArray("coordinates")
+            val polys = if (g.getString("type") == "Polygon") listOf(c) else (0 until c.length()).map { c.getJSONArray(it) }
+            return polys.any { p ->
+                val ring = p.getJSONArray(0)
+                (0 until ring.length()).any { k -> val at = ring.getJSONArray(k); abs(at.getDouble(0) - lon) < 0.5 && abs(at.getDouble(1) - lat) < 0.5 }
+            }
+        }
+        assertFalse("Clipperton", onLand("FRA-GLP", 10.30, -109.22))
+        assertFalse("Christmas Island", onLand("AUS", -10.49, 105.63))
+        assertFalse("Cocos Islands", onLand("AUS", -12.17, 96.83))
+        // Islands of the country itself stay with it.
+        assertTrue("Kangaroo Island", onLand("AUS", -35.8, 137.2))
     }
 
     @Test fun unknownIdHasNoFeature() = assertNull(fine.feature("XXX"))
