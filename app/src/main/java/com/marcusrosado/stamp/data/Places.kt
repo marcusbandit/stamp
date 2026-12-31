@@ -18,6 +18,11 @@ class City(
     val lat: Double,
     val lon: Double,
     val population: Int,
+    /**
+     * What else people call it, such as København for Copenhagen, folded for search and joined
+     * by [NAME_SEP]; null for most. One string, since 38,000 cities have some.
+     */
+    private val otherKeys: String? = null,
 ) {
     /** [name] folded for search, worked out once when the list loads. */
     val key: String = Places.fold(name)
@@ -27,6 +32,38 @@ class City(
      * every city. Most are the same text as [key] and share it.
      */
     internal val asciiKey: String = ascii.lowercase(Locale.ROOT).let { if (it == key) key else it }
+
+    /** Whether one of its names starts with [folded], a query already through [Places.fold]. */
+    internal fun nameStarts(folded: String): Boolean {
+        if (key.startsWith(folded) || asciiKey.startsWith(folded)) return true
+        val more = otherKeys ?: return false
+        return eachOther(more) { from, _ -> more.startsWith(folded, from) }
+    }
+
+    internal fun nameContains(folded: String): Boolean =
+        key.contains(folded) || asciiKey.contains(folded) || otherKeys?.contains(folded) == true
+
+    /** Whether [folded] is one of its names in full. */
+    fun isNamed(folded: String): Boolean {
+        if (key == folded || asciiKey == folded) return true
+        val more = otherKeys ?: return false
+        return eachOther(more) { from, to -> to - from == folded.length && more.startsWith(folded, from) }
+    }
+
+    /** True as soon as [test] is for the start and end of one name in [names]. */
+    private inline fun eachOther(names: String, test: (Int, Int) -> Boolean): Boolean {
+        var from = 0
+        while (true) {
+            val to = names.indexOf(NAME_SEP, from).let { if (it < 0) names.length else it }
+            if (test(from, to)) return true
+            if (to == names.length) return false
+            from = to + 1
+        }
+    }
+
+    internal companion object {
+        const val NAME_SEP = '\n'
+    }
 }
 
 /** A first-level region: a US state, a Japanese prefecture, a Danish region. */
@@ -106,11 +143,9 @@ class Places private constructor(
         var n = 0
         for (c in all) {
             if (++n and CHECK_EVERY == 0) check()
-            val n = c.key
-            val a = c.asciiKey
             when {
-                n.startsWith(q) || a.startsWith(q) -> starts += c
-                n.contains(q) || a.contains(q) -> contains += c
+                c.nameStarts(q) -> starts += c
+                c.nameContains(q) -> contains += c
             }
         }
         return starts + contains
@@ -138,10 +173,9 @@ class Places private constructor(
         var n = 0
         for (c in all) {
             if (++n and CHECK_EVERY == 0) check()
-            val a = c.asciiKey
             when {
-                c.key.startsWith(q) || a.startsWith(q) -> if (starts.size < limit) starts += c
-                contains.size < limit && (c.key.contains(q) || a.contains(q)) -> contains += c
+                c.nameStarts(q) -> if (starts.size < limit) starts += c
+                contains.size < limit && c.nameContains(q) -> contains += c
             }
             if (starts.size >= limit) break
         }
@@ -149,7 +183,14 @@ class Places private constructor(
     }
 
     companion object {
-        fun read(cities: BufferedReader, regions: BufferedReader): Places {
+        /** [names] is citynames.tsv, what else cities are called; without it only search is poorer. */
+        fun read(cities: BufferedReader, regions: BufferedReader, names: BufferedReader? = null): Places {
+            val others = HashMap<String, String>(if (names == null) 0 else 60_000)
+            while (names != null) {
+                val line = names.readLine() ?: break
+                val at = line.indexOf('\t')
+                if (at > 0) others[line.substring(0, at)] = fold(line.substring(at + 1)).replace('\t', City.NAME_SEP)
+            }
             // 160,000 cities share a few thousand country and region codes, and most ASCII
             // names equal the real name, so share those strings instead of keeping copies.
             val codes = HashMap<String, String>()
@@ -174,16 +215,17 @@ class Places private constructor(
                 val ascii = if (asciiLen == name.length && line.regionMatches(from(2), name, 0, asciiLen)) name else field(2)
                 val country = field(3)
                 val admin1 = field(4)
+                val id = field(0)
                 list += City(
-                    field(0), name, ascii, codes.getOrPut(country) { country }, codes.getOrPut(admin1) { admin1 },
-                    lat, lon, field(7).toIntOrNull() ?: 0,
+                    id, name, ascii, codes.getOrPut(country) { country }, codes.getOrPut(admin1) { admin1 },
+                    lat, lon, field(7).toIntOrNull() ?: 0, others[id],
                 )
             }
-            val names = regions.lineSequence().mapNotNull { line ->
+            val regionList = regions.lineSequence().mapNotNull { line ->
                 val p = line.split('\t')
                 if (p.size < 3) null else Region(p[0], p[1], p[2])
             }.toList()
-            return Places(list.groupBy { it.country }, names)
+            return Places(list.groupBy { it.country }, regionList)
         }
 
         /**
@@ -220,11 +262,22 @@ class Places private constructor(
 
         private val marks = Regex("\\p{M}+")
 
-        /** Lower case with accents removed, so "malmo" finds Malmö. */
+        /** Lower case with accents removed, so "malmo" finds Malmö and "tonder" finds Tønder. */
         fun fold(s: String): String {
             // Plain ASCII has no accents to take off: most names skip the normalizing.
-            for (c in s) if (c >= '\u0080') return marks.replace(Normalizer.normalize(s, Normalizer.Form.NFD), "").lowercase(Locale.ROOT)
+            for (c in s) if (c >= '\u0080') return plain(marks.replace(Normalizer.normalize(s, Normalizer.Form.NFD), "").lowercase(Locale.ROOT))
             return s.lowercase(Locale.ROOT)
         }
+
+        /** Letters that are whole letters, not an accent on another, as people type them without. */
+        private fun plain(s: String): String {
+            if (s.none { it in LETTERS }) return s
+            return buildString(s.length + 2) { for (c in s) append(LETTERS[c] ?: c) }
+        }
+
+        private val LETTERS = mapOf(
+            'ø' to "o", 'æ' to "ae", 'œ' to "oe", 'ß' to "ss", 'ł' to "l", 'đ' to "d", 'ð' to "d",
+            'þ' to "th", 'ı' to "i", 'ħ' to "h",
+        )
     }
 }

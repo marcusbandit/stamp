@@ -13,6 +13,9 @@ class PlacesReadTest {
     private val places = citiesFile.bufferedReader().use { c ->
         File("src/main/assets/regions.tsv").bufferedReader().use { r -> Places.read(c, r) }
     }
+    private val named = citiesFile.bufferedReader().use { c ->
+        File("src/main/assets/citynames.tsv").bufferedReader().use { n -> Places.read(c, "".reader().buffered(), n) }
+    }
 
     private class Old(val id: String, val name: String, val ascii: String, val country: String, val admin1: String, val lat: Double, val lon: Double, val population: Int)
 
@@ -25,7 +28,10 @@ class PlacesReadTest {
     }
 
     private val marks = Regex("\\p{M}+")
-    private fun oldFold(s: String) = marks.replace(Normalizer.normalize(s, Normalizer.Form.NFD), "").lowercase(Locale.ROOT)
+    private val letters = mapOf("ø" to "o", "æ" to "ae", "œ" to "oe", "ß" to "ss", "ł" to "l", "đ" to "d", "ð" to "d", "þ" to "th", "ı" to "i", "ħ" to "h")
+    private fun oldFold(s: String) = letters.entries.fold(
+        marks.replace(Normalizer.normalize(s, Normalizer.Form.NFD), "").lowercase(Locale.ROOT),
+    ) { t, (from, to) -> t.replace(from, to) }
 
     @Test fun readsEveryCityAsBefore() {
         val before = oldRead()
@@ -49,6 +55,31 @@ class PlacesReadTest {
             assertEquals(oldFold(o.ascii), Places.fold(o.ascii))
         }
         for (s in listOf("Malmö", "MALMÖ", "São Paulo", "Ærø", "İstanbul", "", "  Mixed Case  ")) assertEquals(oldFold(s), Places.fold(s))
+    }
+
+    @Test fun lettersThatAreNotAccentsFoldToWhatPeopleType() {
+        assertEquals("tonder", Places.fold("Tønder"))
+        assertEquals("aeroskobing", Places.fold("Ærøskøbing"))
+        assertEquals("lodz", Places.fold("Łódź"))
+    }
+
+    // GeoNames names a big city in English, so its own name found nothing.
+    @Test fun aCityIsFoundByWhatItsOwnPeopleCallIt() {
+        for ((typed, city) in listOf(
+            "København" to "Copenhagen", "Kobenhavn" to "Copenhagen", "kobenh" to "Copenhagen", "Göteborg" to "Gothenburg",
+            "München" to "Munich", "Praha" to "Prague", "東京" to "Tokyo", "Москва" to "Moscow",
+        )) {
+            assertEquals(typed, city, named.searchAll(typed).firstOrNull()?.name)
+        }
+        assertEquals("Copenhagen", named.search("DK", "kobenhavn").first().name)
+    }
+
+    @Test fun aWholeNameIsToldFromAPartOfOne() {
+        val c = named.search("DK", "copenhagen").first()
+        org.junit.Assert.assertTrue(c.isNamed("copenhagen"))
+        org.junit.Assert.assertTrue(c.isNamed("kobenhavn"))
+        org.junit.Assert.assertFalse(c.isNamed("kobenh"))
+        org.junit.Assert.assertFalse(c.isNamed(""))
     }
 
     @Test fun decimalsReadAsToDouble() {
