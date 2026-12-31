@@ -4,6 +4,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -91,6 +92,18 @@ fun StopOrderDialog(names: List<String>, onDone: (List<Int>) -> Unit, onDismiss:
         offset = 0f
         scope.launch { slides[id].snapTo(left); slides[id].animateTo(0f) }
     }
+    // Held near the top or bottom edge, the list scrolls under the row, which stays under the
+    // finger: what the list moved counts as dragged.
+    val list = androidx.compose.foundation.rememberScrollState()
+    LaunchedEffect(dragging) {
+        while (dragging != null) {
+            androidx.compose.runtime.withFrameNanos { }
+            val id = dragging ?: break
+            val top = order.indexOf(id) * rowPx + offset - list.value
+            val step = edgeScroll(top, top + rowPx, list.viewportSize.toFloat(), rowPx)
+            if (step != 0f) drag(list.scrollBy(step))
+        }
+    }
     fun move(id: Int, by: Int) {
         val at = order.indexOf(id)
         val to = (at + by).coerceIn(0, order.lastIndex)
@@ -100,6 +113,7 @@ fun StopOrderDialog(names: List<String>, onDone: (List<Int>) -> Unit, onDismiss:
         onDismissRequest = onDismiss,
         outsideCloses = order == names.indices.toList(),
         title = { Text("Order of stops") },
+        scroll = list,
         text = {
             Column {
                 // Laid out in the order they started in, each moved to its place, so a row keeps
@@ -193,3 +207,21 @@ fun StopOrderDialog(names: List<String>, onDone: (List<Int>) -> Unit, onDismiss:
 }
 
 private val ROW = 56.dp
+
+/**
+ * How far, in px a frame, a list scrolls while a row held in it is between [top] and [bottom] of
+ * a view [height] tall: nothing until it comes within half a [row] of an edge, then faster the
+ * closer it gets and the further it is past it. Up is negative.
+ */
+internal fun edgeScroll(top: Float, bottom: Float, height: Float, row: Float): Float {
+    val zone = row / 2
+    if (height < row + 2 * zone) return 0f
+    val up = zone - top
+    val down = bottom - (height - zone)
+    val most = row / 5
+    return when {
+        up > 0 && up >= down -> -(up / zone).coerceAtMost(2f) / 2 * most
+        down > 0 -> (down / zone).coerceAtMost(2f) / 2 * most
+        else -> 0f
+    }
+}

@@ -146,6 +146,8 @@ fun SeamAlertDialog(
     title: (@Composable () -> Unit)? = null,
     text: (@Composable () -> Unit)? = null,
     outsideCloses: Boolean = true,
+    /** The text's scroll, for one that scrolls itself too, such as a list with a row being dragged. */
+    scroll: androidx.compose.foundation.ScrollState = rememberScrollState(),
 ) {
     SeamDialog(onDismissRequest, outsideCloses) {
         Surface(
@@ -167,7 +169,7 @@ fun SeamAlertDialog(
                         ProvideTextStyle(MaterialTheme.typography.bodyMedium) {
                             Box(
                                 Modifier.weight(1f, fill = false).heightIn(min = 0.dp)
-                                    .verticalScroll(rememberScrollState()).padding(bottom = 24.dp),
+                                    .verticalScroll(scroll).padding(bottom = 24.dp),
                             ) { it() }
                         }
                     }
